@@ -36,6 +36,11 @@ try {
     b = await mobile.newPage();
   for (const page of [a, b])
     page.on("pageerror", (error) => errors.push(error.message));
+  const config = await (await a.request.get(base + "/api/config")).json();
+  assert.ok(
+    config.initialized,
+    "Initialize the local site and configure test storage in /admin before running browser checks.",
+  );
   await a.goto(base, { waitUntil: "networkidle" });
   await a.waitForFunction(
     () =>

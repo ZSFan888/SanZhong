@@ -17,95 +17,29 @@ https://cloud.example.com/remote.php/dav/files/你的用户名/SanZhong/
 
 支持 HTTP Basic 认证（包括应用专用密码），要求支持 `MKCOL`、`PUT`、`GET`、`DELETE`。支持 `HEAD` 和字节范围请求的服务播放视频更快；服务不支持 `HEAD` 时用小范围 GET 查询，不支持 Range 时后端会按流截取所需字节，但拖动较大视频可能更慢。文件上限仍为每个 30 MiB、每条 9 个附件；还会受到 WebDAV 服务配额和限速影响。
 
-## 2. 配置 GitHub 中的 wrangler.jsonc
+## 2. 部署与自动建表
 
-### 新站点，只用 WebDAV
+按 [README 网页部署教程](../README.md) 创建 D1 并绑定为 `DB`，连接 GitHub 部署 Pages。默认配置不包含 R2，使用 WebDAV 不需要开通 R2。
 
-通过 GitHub 网页打开 [wrangler.webdav.example.jsonc](../wrangler.webdav.example.jsonc)，复制内容覆盖根目录的 [wrangler.jsonc](../wrangler.jsonc)，然后：
+首次打开首页会自动建表、添加已有数据库缺少的字段，并进入初始化。无需手动 SQL，也无需在 Cloudflare 添加 `STORAGE_PROVIDER`、`WEBDAV_*` 或管理密钥变量。
 
-1. `name` 填 Pages 项目名。
-2. `database_id` 填你的真实 D1 Database ID，`database_name` 填数据库名。
-3. 保留 `vars.STORAGE_PROVIDER` 为 `webdav`。
-4. **不添加 `r2_buckets`**，因此无需开通、创建或绑定 R2。
-5. 提交到 `main`。
+## 3. 在网站后台填写 WebDAV
 
-核心配置如下，WebDAV URL、用户名和密码不写进仓库：
+1. 首次访问设置管理密码，以后通过首页底部“管理”或 `/admin` 登录。
+2. 在“文件存储”选择 **WebDAV**。
+3. 填写完整 HTTPS 目录地址、用户名、密码或应用密码。
+4. 点击 **测试读写**，网站会在所填目录中写入一个随机测试文件，读取并删除，检查结果应为正常。
+5. 点击 **保存设置**。后续修改仍在这里完成，不需要重新部署。
 
-```jsonc
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sanzhong",
-  "pages_build_output_dir": "./dist",
-  "compatibility_date": "2026-12-17",
-  "vars": { "STORAGE_PROVIDER": "webdav" },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "sanzhong-db",
-      "database_id": "替换成你的真实 Database ID",
-      "migrations_dir": "migrations",
-    },
-  ],
-}
-```
+已保存的 WebDAV 密码不回显，留空时保留旧密码。配置保存在 D1 中，仅登录的管理员能修改；公开页面和接口不返回凭据。本版没有额外的应用层密钥加密，请限制 D1 访问权限，优先使用仅能访问专用目录的应用密码。
 
-`STORAGE_PROVIDER` 在 Wrangler 的 `vars` 中管理。如果控制台显示该变量只读，请在 GitHub 修改配置后重新部署。
+## 4. 旧站升级与切换存储
 
-### 已经有 R2 文件，改用 WebDAV 接收新上传
+更新代码后首次请求会自动建表、补齐 `media.storage` 字段，并登记迁移。旧附件默认标为 `r2`；已有 WebDAV 记录保留不变。无需执行旧的 ALTER 或初始化 SQL。
 
-只把 `vars.STORAGE_PROVIDER` 改成 `webdav`，保留原来的 D1 配置及 `r2_buckets` 绑定，以便读取旧文件。下一步必须先升级数据库。
+首次设置管理密码时，会导入旧 Cloudflare 环境中的 WebDAV 配置；确认后台显示正确、测试读写正常后，可删除旧环境变量。**如果已有 R2 附件，保留原 `R2` 桶与绑定**，不能直接用默认配置覆盖并丢掉旧绑定。
 
-每个附件记录自己使用 `r2` 还是 `webdav`，切换不会自动搬迁文件。旧 R2 文件还在使用时不要删除 R2 桶或绑定；同样，旧 WebDAV 文件仍需要原来的 WebDAV 凭据。更换 WebDAV 基础目录或账号时也不会自动迁移文件。
-
-## 3. 初始化或升级 D1
-
-**全新数据库**：使用最新的 [D1 网页初始化教程](d1-dashboard-init.md)，它已经包含 `storage` 字段和两条迁移记录，不要再运行下面的 ALTER。
-
-**旧数据库**：在 Cloudflare → D1 SQL database → 选择正在使用的数据库 → Console，先执行：
-
-```sql
-PRAGMA table_info(media);
-```
-
-如果结果中**没有 `storage` 列**，再执行以下一条 SQL。只执行一次：
-
-```sql
-ALTER TABLE media ADD COLUMN storage TEXT NOT NULL DEFAULT 'r2' CHECK(storage IN ('r2', 'webdav'));
-```
-
-它把原有附件标记为 `r2`，保留原有数据。若已存在 `storage` 列，跳过 ALTER；出现 `duplicate column name: storage` 说明已经加过，不要删表重建。
-
-确认列存在后，逐条执行以下语句，登记迁移记录：
-
-```sql
-CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL);
-```
-
-```sql
-INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0001_initial.sql');
-```
-
-```sql
-INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0002_media_storage.sql');
-```
-
-只有确认初始表结构和 `storage` 列都存在后才登记。使用命令行的开发者可以改用 `npm run db:remote`，不需要手动登记。
-
-## 4. 在 Cloudflare 设置 WebDAV Secret
-
-按 [README 的 Pages 网页部署流程](../README.md) 连接 GitHub、设置 `npm run build` 和 `dist`。WebDAV 模式只要求 `DB` 资源绑定。
-
-打开 Pages 项目 → **Settings → Variables and Secrets**，选择 **Production / 生产环境**，添加以下三个 **Secret / 加密变量**：
-
-| 类型   | 名称              | 填写内容                           |
-| ------ | ----------------- | ---------------------------------- |
-| Secret | `WEBDAV_URL`      | 第 1 步准备好的完整 HTTPS 目录地址 |
-| Secret | `WEBDAV_USERNAME` | WebDAV 用户名                      |
-| Secret | `WEBDAV_PASSWORD` | WebDAV 密码或应用专用密码          |
-
-不要加 `VITE_` 前缀，也不要把密码写进 GitHub。若尚未创建 Pages 项目，可先完成首次构建创建项目，再添加上述 Secret，随后重新部署；缺少 Secret 时文件上传暂时不可用。
-
-保存后，在 **Deployments** 中部署包含最新提交的版本，使 Secret 生效。如果使用 Preview / 预览环境，也需要单独配置该环境的 Secret；优先使用独立预览目录，避免混用生产数据。
+每个附件保留自己的存储方式，切换不会自动搬迁文件。更换 WebDAV 基础目录或账号时也不会迁移，原文件仍需要可在新配置下通过原路径读取。旧站的首次管理初始化应由站点维护者先完成，再分享网址。
 
 ## 5. 检查读写
 
@@ -115,7 +49,7 @@ INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0002_media_storage.sql');
 { "ok": true, "storage": "webdav" }
 ```
 
-健康接口只检查配置和表结构，**不会远程验证 WebDAV 密码或写权限**。随后试发一张图片、一个小 MP4，再换浏览器打开并播放、拖动视频；确认 WebDAV 目录中出现 `uploads/` 及对应文件。如果使用管理删除接口，再确认关联文件也能删除。
+健康接口只检查配置和表结构；后台“测试读写”才会远程验证 WebDAV。随后试发一张图片、一个小 MP4，再换浏览器打开并播放、拖动视频；确认 WebDAV 目录中出现 `uploads/` 及对应文件。如果使用管理删除接口，再确认关联文件也能删除。
 
 | 错误或现象                | 处理方式                                                          |
 | ------------------------- | ----------------------------------------------------------------- |
@@ -123,7 +57,7 @@ INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0002_media_storage.sql');
 | WebDAV 地址发生跳转       | 改成最终目录地址，检查目录末尾和服务的真实 DAV 入口               |
 | WebDAV 认证失败或没有权限 | 核对用户名、应用密码及目录的读写权限                              |
 | 无法创建上传目录          | 提前创建基础目录，确认账号能在其中创建子目录                      |
-| `no such column: storage` | 按第 3 步升级 D1，然后重新部署                                    |
+| `no such column: storage` | 确认已部署最新版；首次请求会自动升级，检查 D1 绑定和运行日志      |
 | 旧 R2 图片打不开          | 保留 `R2` 绑定与原桶；切换存储不会搬迁旧文件                      |
 | 视频拖动慢                | 优先使用支持 Range 的 WebDAV 服务，文件尽量小，使用 H.264/AAC MP4 |
 

@@ -1,0 +1,208 @@
+import { requestJson } from "./api.js";
+const $ = (selector) => document.querySelector(selector);
+const fieldMap = {
+  siteTitle: "site-title",
+  wallTitle: "wall-title",
+  storageProvider: "storage-provider",
+  webdavUrl: "webdav-url",
+  webdavUsername: "webdav-username",
+  webdavPassword: "webdav-password",
+  maxFileMiB: "max-file",
+  maxAttachments: "max-attachments",
+  postsPer10Min: "posts-limit",
+  uploadsPer10Min: "uploads-limit",
+  uploadMiBPerDay: "daily-limit",
+  likesPerMinute: "likes-limit",
+};
+const numbers = new Set([
+  "maxFileMiB",
+  "maxAttachments",
+  "postsPer10Min",
+  "uploadsPer10Min",
+  "uploadMiBPerDay",
+  "likesPerMinute",
+]);
+let initialized = false,
+  nextCursor = null,
+  settings;
+function status(text) {
+  $("#status").textContent = text;
+}
+async function action(button, fn) {
+  button.disabled = true;
+  try {
+    await fn();
+  } catch (error) {
+    status(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+function toggleStorage() {
+  const dav = $("#storage-provider").value === "webdav";
+  $("#webdav-fields").hidden = !dav;
+  $("#r2-note").hidden = dav;
+}
+$("#storage-provider").addEventListener("change", toggleStorage);
+function config() {
+  return Object.fromEntries(
+    Object.entries(fieldMap).map(([key, id]) => [
+      key,
+      numbers.has(key) ? Number($("#" + id).value) : $("#" + id).value,
+    ]),
+  );
+}
+function populate(value) {
+  settings = value;
+  for (const [key, id] of Object.entries(fieldMap))
+    $("#" + id).value = key === "webdavPassword" ? "" : value[key];
+  $("#webdav-password").placeholder = value.webdavPasswordSet
+    ? "已保存，留空不修改"
+    : "未设置";
+  toggleStorage();
+}
+async function boot() {
+  const state = await requestJson("/api/admin/session");
+  initialized = state.initialized;
+  $("#auth-panel").hidden = state.authenticated;
+  $("#dashboard").hidden = !state.authenticated;
+  $("#logout").hidden = !state.authenticated;
+  $("#auth-title").textContent = initialized ? "管理登录" : "初始化网站";
+  $("#auth-description").textContent = initialized
+    ? ""
+    : "数据库已自动准备好，请设置管理密码。";
+  $("#confirm-row").hidden = initialized;
+  $("#confirm-password").required = !initialized;
+  $("#admin-password").autocomplete = initialized
+    ? "current-password"
+    : "new-password";
+  $("#auth-submit").textContent = initialized ? "登录" : "开始设置";
+  if (state.authenticated) {
+    populate(await requestJson("/api/admin/settings"));
+    await loadPosts();
+  }
+  status("");
+}
+$("#auth-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action($("#auth-submit"), async () => {
+    const password = $("#admin-password").value;
+    if (!initialized && password !== $("#confirm-password").value) {
+      status("两次输入的密码不一致。");
+      return;
+    }
+    await requestJson(initialized ? "/api/admin/login" : "/api/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    $("#auth-form").reset();
+    await boot();
+    if (!settings.webdavPasswordSet && settings.storageProvider === "webdav")
+      status("请填写 WebDAV 信息，测试读写后保存。");
+  });
+});
+$("#settings-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action($("#save-settings"), async () => {
+    populate(
+      await requestJson("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config()),
+      }),
+    );
+    status("设置已保存。");
+  });
+});
+$("#test-storage").addEventListener("click", () =>
+  action($("#test-storage"), async () => {
+    $("#storage-result").textContent = "正在测试…";
+    try {
+      await requestJson("/api/admin/storage-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config()),
+      });
+      $("#storage-result").textContent = "读写与删除正常";
+    } catch (error) {
+      $("#storage-result").textContent = "测试失败";
+      throw error;
+    }
+  }),
+);
+$("#logout").addEventListener("click", () =>
+  action($("#logout"), async () => {
+    await requestJson("/api/admin/logout", { method: "POST" });
+    location.reload();
+  }),
+);
+$("#password-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  action(event.submitter, async () => {
+    await requestJson("/api/admin/password", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        currentPassword: $("#current-password").value,
+        newPassword: $("#new-password").value,
+      }),
+    });
+    $("#password-form").reset();
+    status("管理密码已修改，其他登录已退出。");
+  });
+});
+function renderPost(post) {
+  const row = document.createElement("article");
+  row.className = "post-row";
+  const content = document.createElement("div"),
+    author = document.createElement("strong"),
+    date = document.createElement("small"),
+    text = document.createElement("p"),
+    media = document.createElement("div");
+  media.className = "post-media";
+  author.textContent = post.nickname;
+  date.textContent = new Date(post.createdAt).toLocaleString("zh-CN");
+  text.textContent = post.text;
+  for (const file of post.media) {
+    const link = document.createElement("a");
+    link.href = file.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = file.type === "image" ? "查看图片" : "查看视频";
+    media.append(link);
+  }
+  content.append(author, date, text, media);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "delete-post";
+  remove.textContent = "删除";
+  remove.addEventListener("click", () => {
+    if (confirm("删除这条投稿及附件？"))
+      action(remove, async () => {
+        await requestJson(`/api/admin/memories/${post.id}`, {
+          method: "DELETE",
+        });
+        row.remove();
+        status("已删除。");
+      });
+  });
+  row.append(content, remove);
+  return row;
+}
+async function loadPosts(append = false) {
+  const params = new URLSearchParams({ sort: "newest" });
+  if (append && nextCursor) params.set("cursor", nextCursor);
+  const data = await requestJson("/api/memories?" + params);
+  if (!append) $("#admin-posts").replaceChildren();
+  for (const post of data.posts) $("#admin-posts").append(renderPost(post));
+  nextCursor = data.nextCursor;
+  $("#more-posts").hidden = !nextCursor;
+}
+$("#refresh-posts").addEventListener("click", (event) =>
+  action(event.currentTarget, () => loadPosts()),
+);
+$("#more-posts").addEventListener("click", (event) =>
+  action(event.currentTarget, () => loadPosts(true)),
+);
+await boot().catch((error) => status(error.message));

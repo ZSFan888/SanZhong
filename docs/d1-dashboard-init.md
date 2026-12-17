@@ -1,5 +1,7 @@
 # D1 网页控制台初始化
 
+当前版本首次访问会自动创建和升级数据表，正常部署无需执行本文件。以下保留为旧版本维护参考，不包含新版管理后台表，部署以 README 为准。
+
 由 `migrations/0001_initial.sql` 和 `0002_media_storage.sql` 生成，已包含 R2 / WebDAV 存储位置字段。仅用于首次部署时新建的空数据库。在 Cloudflare → D1 SQL database → 选择数据库 → Console，按下面顺序逐个复制 SQL 代码块并点击 Execute / Run。每个代码块是一条完整语句，触发器的 BEGIN 到 END 必须一起复制。
 
 表、索引和触发器都使用 IF NOT EXISTS，网页执行中断后可以重试。它不会升级已存在的表结构；已有站点不要用它代替后续迁移。

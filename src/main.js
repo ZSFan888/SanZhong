@@ -75,6 +75,8 @@ let lightboxItems = [];
 let lightboxIndex = 0;
 let lightboxAuthor = "";
 let toastTimeout;
+let maxFileSize = MAX_FILE_SIZE,
+  maxAttachments = MAX_ATTACHMENTS;
 function escapeHtml(value) {
   return String(value).replace(
     /[&<>"']/g,
@@ -208,12 +210,12 @@ function addFiles(files) {
       );
       continue;
     }
-    if (file.size > MAX_FILE_SIZE) {
-      messages.push(`「${file.name}」超过 30 MB。`);
+    if (file.size > maxFileSize) {
+      messages.push(`「${file.name}」超过 ${maxFileSize / 1024 / 1024} MB。`);
       continue;
     }
-    if (selectedFiles.length >= MAX_ATTACHMENTS) {
-      messages.push("每条回忆最多添加 9 个文件。");
+    if (selectedFiles.length >= maxAttachments) {
+      messages.push(`每条最多添加 ${maxAttachments} 个文件。`);
       break;
     }
     if (!file.size) {
@@ -512,7 +514,24 @@ lightbox.addEventListener("keydown", (event) => {
   if (event.key === "ArrowRight") moveLightbox(1);
 });
 
-await loadPosts();
+try {
+  const config = await requestJson("/api/config");
+  if (!config.initialized) location.replace("/admin.html");
+  else {
+    maxFileSize = config.maxFileSize;
+    maxAttachments = config.maxAttachments;
+    document.title = config.siteTitle;
+    document.querySelector("#wall-title").textContent = config.wallTitle;
+    document.querySelector(".footer-brand").textContent = config.siteTitle;
+    document.querySelector("#upload-hint").textContent =
+      `最多 ${maxAttachments} 个，每个 ${maxFileSize / 1024 / 1024} MB`;
+    await loadPosts();
+  }
+} catch (error) {
+  document.querySelector("#feed-error-text").textContent = error.message;
+  document.querySelector("#feed-error").hidden = false;
+  grid.setAttribute("aria-busy", "false");
+}
 
 window.addEventListener("pagehide", (event) => {
   if (!event.persisted) mediaUrls.forEach((url) => URL.revokeObjectURL(url));

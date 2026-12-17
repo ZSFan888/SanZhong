@@ -3,7 +3,6 @@
   "name": "sanzhong",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-17",
-  "vars": { "STORAGE_PROVIDER": "r2" },
   "d1_databases": [
     {
       "binding": "DB",
@@ -12,5 +11,4 @@
       "migrations_dir": "migrations",
     },
   ],
-  "r2_buckets": [{ "binding": "R2", "bucket_name": "sanzhong-media" }],
 }

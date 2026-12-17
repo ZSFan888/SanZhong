@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs/promises";
 import worker from "../worker/index.js";
+import { DEFAULT_CONFIG } from "../worker/admin.js";
+import { adminStatements } from "../worker/schema.js";
 import {
   MAX_FILE_SIZE,
   PAGE_SIZE,
@@ -22,6 +24,15 @@ function database() {
   const db = new DatabaseSync(":memory:");
   db.exec(schema);
   db.exec(storageSchema);
+  for (const sql of adminStatements) db.exec(sql);
+  db.prepare(
+    "INSERT INTO app_settings(id,password_hash,password_salt,config,updated_at) VALUES(1,?,?,?,?)",
+  ).run(
+    "unused",
+    "test",
+    JSON.stringify({ ...DEFAULT_CONFIG, storageProvider: "r2" }),
+    1,
+  );
   const prepare = (sql, args = []) => ({
     sql,
     args,
@@ -99,11 +110,25 @@ function fixture() {
   const R2 = bucket();
   const tasks = [];
   const env = { DB, R2, ADMIN_TOKEN: "test-admin" };
+  let configured = false;
   const cookies = new Map();
   let ip = 0;
   const client =
     (id = "one") =>
     async (path, { method = "GET", body, headers = {} } = {}) => {
+      if (!configured) {
+        const config = {
+          ...DEFAULT_CONFIG,
+          storageProvider: env.STORAGE_PROVIDER || "r2",
+          webdavUrl: env.WEBDAV_URL || "",
+          webdavUsername: env.WEBDAV_USERNAME || "",
+          webdavPassword: env.WEBDAV_PASSWORD || "",
+        };
+        await DB.prepare("UPDATE app_settings SET config=? WHERE id=1")
+          .bind(JSON.stringify(config))
+          .run();
+        configured = true;
+      }
       const requestHeaders = {
         "CF-Connecting-IP": `127.0.0.${ip}`,
         "X-SanZhong": "1",
@@ -111,6 +136,27 @@ function fixture() {
         ...headers,
       };
       if (cookies.has(id)) requestHeaders.Cookie = cookies.get(id);
+      if (headers.Authorization === "Bearer test-admin") {
+        const token = "a".repeat(64);
+        const hash = [
+          ...new Uint8Array(
+            await crypto.subtle.digest(
+              "SHA-256",
+              new TextEncoder().encode(token),
+            ),
+          ),
+        ]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join("");
+        await DB.prepare(
+          "INSERT OR IGNORE INTO admin_sessions(token_hash,expires_at) VALUES(?,?)",
+        )
+          .bind(hash, Date.now() + 60000)
+          .run();
+        requestHeaders.Cookie =
+          (requestHeaders.Cookie ? requestHeaders.Cookie + "; " : "") +
+          `sanzhong_admin=${token}`;
+      }
       if (body && !(body instanceof Uint8Array)) {
         body = JSON.stringify(body);
         requestHeaders["Content-Type"] = "application/json";

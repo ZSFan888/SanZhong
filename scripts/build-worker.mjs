@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+await import("./generate-schema.mjs");
 await build({
   entryPoints: ["worker/index.js"],
   outfile: "dist/_worker.js",

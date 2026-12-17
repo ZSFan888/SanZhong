@@ -1,6 +1,4 @@
 import {
-  MAX_FILE_SIZE,
-  MAX_ATTACHMENTS,
   MAX_TEXT_LENGTH,
   MAX_NICKNAME_LENGTH,
   PAGE_SIZE,
@@ -8,6 +6,14 @@ import {
   matchesSignature,
 } from "../shared/limits.js";
 import { createStorage, storageProvider } from "./storage.js";
+import { ensureDatabase } from "./database.js";
+import {
+  adminRoute,
+  readSettings,
+  runtimeEnv,
+  publicConfig,
+  requireAdmin,
+} from "./admin.js";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -176,8 +182,17 @@ async function upload(request, env, ctx, url) {
     .replace(/[\x00-\x1f\x7f]/g, "")
     .slice(0, 180);
   const { id: owner, headers } = await session(request, env, true);
-  await rateLimit(env, request, "uploads", 600, 10 * 60000);
-  const bytes = await boundedBytes(request, MAX_FILE_SIZE);
+  await rateLimit(
+    env,
+    request,
+    "uploads",
+    env.SITE_CONFIG.uploadsPer10Min,
+    10 * 60000,
+  );
+  const bytes = await boundedBytes(
+    request,
+    env.SITE_CONFIG.maxFileMiB * 1024 * 1024,
+  );
   assert(bytes.length > 0, 400, "附件为空，请重新选择文件。");
   assert(
     matchesSignature(bytes.subarray(0, 128), mime),
@@ -188,7 +203,7 @@ async function upload(request, env, ctx, url) {
     env,
     request,
     "upload-bytes",
-    2 * 1024 * 1024 * 1024,
+    env.SITE_CONFIG.uploadMiBPerDay * 1024 * 1024,
     DAY,
     bytes.length,
   );
@@ -232,11 +247,11 @@ async function publish(request, env) {
   assert([...text].length <= MAX_TEXT_LENGTH, 400, "文字最多 2000 个字。");
   assert(
     Array.isArray(ids) &&
-      ids.length <= MAX_ATTACHMENTS &&
+      ids.length <= env.SITE_CONFIG.maxAttachments &&
       ids.every((id) => UUID.test(id)) &&
       new Set(ids).size === ids.length,
     400,
-    "附件列表不正确，每条回忆最多 9 个附件。",
+    `附件列表不正确，每条最多 ${env.SITE_CONFIG.maxAttachments} 个附件。`,
   );
   assert(text || ids.length, 400, "写一句话，或添加照片、视频吧。");
   const { id: owner, headers } = await session(request, env, true);
@@ -249,7 +264,13 @@ async function publish(request, env) {
     assert(existing.owner_id === owner, 409, "发布标识重复，请刷新后重试。");
     return json({ id: existing.id }, 200, headers);
   }
-  await rateLimit(env, request, "posts", 120, 10 * 60000);
+  await rateLimit(
+    env,
+    request,
+    "posts",
+    env.SITE_CONFIG.postsPer10Min,
+    10 * 60000,
+  );
   const uploaded = ids.length
     ? (
         await env.DB.prepare(
@@ -392,7 +413,7 @@ async function like(request, env, id) {
   const body = await bodyJson(request, 256);
   assert(typeof body.liked === "boolean", 400, "喜欢状态不正确。");
   const { id: owner, headers } = await session(request, env, true);
-  await rateLimit(env, request, "likes", 120, 60000);
+  await rateLimit(env, request, "likes", env.SITE_CONFIG.likesPerMinute, 60000);
   const post = await env.DB.prepare("SELECT id FROM memories WHERE id = ?")
     .bind(id)
     .first();
@@ -484,11 +505,7 @@ async function mediaResponse(request, env, id) {
 }
 
 async function deleteMemory(request, env, id) {
-  assert(env.ADMIN_TOKEN, 503, "尚未设置管理密钥。");
-  const supplied = request.headers.get("Authorization") || "";
-  const authorized =
-    (await digest(supplied)) === (await digest(`Bearer ${env.ADMIN_TOKEN}`));
-  assert(authorized, 401, "管理密钥不正确。");
+  await requireAdmin(request, env);
   assert(UUID.test(id), 404, "回忆不存在。");
   const files = await env.DB.prepare(
     "SELECT id,storage FROM media WHERE post_id = ?",
@@ -505,9 +522,21 @@ async function route(request, env, ctx) {
   const url = new URL(request.url);
   const api = url.pathname.startsWith("/api/");
   const media = url.pathname.startsWith("/media/");
-  if (!api && !media) return env.ASSETS.fetch(request);
+  if (!api && !media && url.pathname !== "/") return env.ASSETS.fetch(request);
   assert(env.DB, 503, "数据库尚未配置，请联系站点维护者。");
+  await ensureDatabase(env.DB);
+  if (url.pathname === "/") return env.ASSETS.fetch(request);
   if (!["GET", "HEAD"].includes(request.method)) checkOrigin(request, url);
+  const administration = await adminRoute(request, env, url, bodyJson);
+  if (administration) return administration;
+  const settings = await readSettings(env);
+  if (url.pathname === "/api/config" && request.method === "GET")
+    return json({
+      initialized: !!settings,
+      ...(settings ? publicConfig(JSON.parse(settings.config)) : {}),
+    });
+  assert(settings, 409, "网站尚未初始化，请先打开首页完成设置。");
+  env = runtimeEnv(env, JSON.parse(settings.config));
   if (url.pathname === "/api/health" && request.method === "GET") {
     const storage = storageProvider(env);
     createStorage(env, storage);

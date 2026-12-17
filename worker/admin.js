@@ -1,0 +1,361 @@
+import { createStorage } from "./storage.js";
+
+const encoder = new TextEncoder();
+const COOKIE = "sanzhong_admin";
+const SESSION_LIFETIME = 12 * 60 * 60 * 1000;
+const PASSWORD_ITERATIONS = 100000;
+export const DEFAULT_CONFIG = {
+  siteTitle: "那年 · 我们",
+  wallTitle: "把我们，留在这里。",
+  storageProvider: "webdav",
+  webdavUrl: "",
+  webdavUsername: "",
+  webdavPassword: "",
+  maxFileMiB: 30,
+  maxAttachments: 9,
+  postsPer10Min: 120,
+  uploadsPer10Min: 600,
+  uploadMiBPerDay: 2048,
+  likesPerMinute: 120,
+};
+export class AdminError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+function assert(value, status, message) {
+  if (!value) throw new AdminError(status, message);
+}
+function json(body, status = 200, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      ...headers,
+    },
+  });
+}
+export async function hash(value) {
+  return [
+    ...new Uint8Array(
+      await crypto.subtle.digest("SHA-256", encoder.encode(value)),
+    ),
+  ]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+function random() {
+  return [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  return [
+    ...new Uint8Array(
+      await crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          salt: encoder.encode(salt),
+          iterations: PASSWORD_ITERATIONS,
+          hash: "SHA-256",
+        },
+        key,
+        256,
+      ),
+    ),
+  ]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+function validatePassword(value) {
+  assert(
+    typeof value === "string" && value.length >= 10 && value.length <= 128,
+    400,
+    "管理密码需要 10～128 个字符。",
+  );
+}
+function cookie(request, value, maxAge = SESSION_LIFETIME / 1000) {
+  return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
+}
+async function loginSession(request, db) {
+  const token = random();
+  await db.batch([
+    db
+      .prepare("DELETE FROM admin_sessions WHERE expires_at < ?")
+      .bind(Date.now()),
+    db
+      .prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)")
+      .bind(await hash(token), Date.now() + SESSION_LIFETIME),
+  ]);
+  return { "Set-Cookie": cookie(request, token) };
+}
+export async function adminIdentity(request, env) {
+  const token = request.headers
+    .get("Cookie")
+    ?.split(/;\s*/)
+    .find((value) => value.startsWith(`${COOKIE}=`))
+    ?.slice(COOKIE.length + 1);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const tokenHash = await hash(token);
+  return await env.DB.prepare(
+    "SELECT token_hash FROM admin_sessions WHERE token_hash=? AND expires_at>?",
+  )
+    .bind(tokenHash, Date.now())
+    .first();
+}
+export async function requireAdmin(request, env) {
+  assert(await adminIdentity(request, env), 401, "请先登录管理后台。");
+}
+export function runtimeEnv(env, config) {
+  return {
+    ...env,
+    STORAGE_PROVIDER: config.storageProvider,
+    WEBDAV_URL: config.webdavUrl,
+    WEBDAV_USERNAME: config.webdavUsername,
+    WEBDAV_PASSWORD: config.webdavPassword,
+    SITE_CONFIG: config,
+  };
+}
+export async function readSettings(env) {
+  return env.DB.prepare("SELECT * FROM app_settings WHERE id=1").first();
+}
+export function legacyConfig(env) {
+  return {
+    ...DEFAULT_CONFIG,
+    storageProvider: env.STORAGE_PROVIDER || (env.R2 ? "r2" : "webdav"),
+    webdavUrl: env.WEBDAV_URL || "",
+    webdavUsername: env.WEBDAV_USERNAME || "",
+    webdavPassword: env.WEBDAV_PASSWORD || "",
+  };
+}
+export function publicConfig(config) {
+  return {
+    siteTitle: config.siteTitle,
+    wallTitle: config.wallTitle,
+    maxFileSize: config.maxFileMiB * 1024 * 1024,
+    maxAttachments: config.maxAttachments,
+  };
+}
+function editable(config, env) {
+  const { webdavPassword, ...safe } = config;
+  return {
+    ...safe,
+    webdavPasswordSet: !!webdavPassword,
+    r2Available: !!env.R2,
+  };
+}
+function validateConfig(body, previous, env) {
+  assert(
+    body && typeof body === "object" && !Array.isArray(body),
+    400,
+    "配置格式不正确。",
+  );
+  const result = { ...previous };
+  for (const key of [
+    "siteTitle",
+    "wallTitle",
+    "storageProvider",
+    "webdavUrl",
+    "webdavUsername",
+  ]) {
+    if (body[key] !== undefined) {
+      assert(typeof body[key] === "string", 400, "配置格式不正确。");
+      result[key] = body[key].trim();
+    }
+  }
+  assert(
+    result.siteTitle.length >= 1 &&
+      result.siteTitle.length <= 40 &&
+      result.wallTitle.length >= 1 &&
+      result.wallTitle.length <= 80,
+    400,
+    "网站名称最多 40 字，首页标题最多 80 字。",
+  );
+  if (body.webdavPassword !== undefined && body.webdavPassword !== "") {
+    assert(
+      typeof body.webdavPassword === "string" &&
+        body.webdavPassword.length <= 1024,
+      400,
+      "WebDAV 密码格式不正确。",
+    );
+    result.webdavPassword = body.webdavPassword;
+  }
+  assert(
+    result.webdavUrl.length <= 2048 && result.webdavUsername.length <= 256,
+    400,
+    "WebDAV 配置过长。",
+  );
+  const ranges = {
+    maxFileMiB: [1, 30],
+    maxAttachments: [1, 9],
+    postsPer10Min: [1, 10000],
+    uploadsPer10Min: [1, 10000],
+    uploadMiBPerDay: [1, 102400],
+    likesPerMinute: [1, 10000],
+  };
+  for (const [key, [min, max]] of Object.entries(ranges))
+    if (body[key] !== undefined) {
+      assert(
+        Number.isInteger(body[key]) && body[key] >= min && body[key] <= max,
+        400,
+        `${key} 必须在 ${min}～${max} 之间。`,
+      );
+      result[key] = body[key];
+    }
+  assert(
+    ["r2", "webdav"].includes(result.storageProvider),
+    400,
+    "请选择 R2 或 WebDAV。",
+  );
+  if (result.storageProvider === "webdav")
+    createStorage(runtimeEnv(env, result), "webdav");
+  else assert(env.R2, 400, "部署时还未绑定 R2，请先绑定或选择 WebDAV。");
+  return result;
+}
+async function authLimit(request, env) {
+  const key = await hash(
+    `admin-login:${request.headers.get("CF-Connecting-IP") || "local"}:${Math.floor(Date.now() / 600000)}`,
+  );
+  const row = await env.DB.prepare(
+    "INSERT INTO rate_limits(id,used,expires_at) VALUES(?,1,?) ON CONFLICT(id) DO UPDATE SET used=used+1 WHERE used<10 RETURNING used",
+  )
+    .bind(key, Date.now() + 1200000)
+    .first();
+  assert(row, 429, "尝试次数过多，请 10 分钟后再试。");
+}
+export async function adminRoute(request, env, url, readJson) {
+  if (
+    !url.pathname.startsWith("/api/admin/") &&
+    !url.pathname.startsWith("/api/setup")
+  )
+    return null;
+  const settings = await readSettings(env);
+  if (url.pathname === "/api/setup/status" && request.method === "GET")
+    return json({ initialized: !!settings });
+  if (url.pathname === "/api/setup" && request.method === "POST") {
+    assert(!settings, 409, "网站已初始化，请登录后台。");
+    await authLimit(request, env);
+    const body = await readJson(request);
+    validatePassword(body.password);
+    const salt = random(),
+      password_hash = await passwordHash(body.password, salt);
+    const config = legacyConfig(env);
+    const result = await env.DB.prepare(
+      "INSERT OR IGNORE INTO app_settings(id,password_hash,password_salt,config,updated_at) VALUES(1,?,?,?,?)",
+    )
+      .bind(password_hash, salt, JSON.stringify(config), Date.now())
+      .run();
+    assert(
+      result.meta.changes === 1,
+      409,
+      "网站已被初始化，请使用已设置的管理密码登录。",
+    );
+    return json({ ok: true }, 201, await loginSession(request, env.DB));
+  }
+  if (url.pathname === "/api/admin/login" && request.method === "POST") {
+    assert(settings, 409, "请先初始化网站。");
+    await authLimit(request, env);
+    const body = await readJson(request);
+    assert(
+      typeof body.password === "string" && body.password.length <= 128,
+      401,
+      "管理密码不正确。",
+    );
+    assert(
+      (await passwordHash(body.password, settings.password_salt)) ===
+        settings.password_hash,
+      401,
+      "管理密码不正确。",
+    );
+    return json({ ok: true }, 200, await loginSession(request, env.DB));
+  }
+  if (!url.pathname.startsWith("/api/admin/")) return null;
+  if (url.pathname === "/api/admin/session" && request.method === "GET")
+    return json({
+      authenticated: !!(await adminIdentity(request, env)),
+      initialized: !!settings,
+    });
+  await requireAdmin(request, env);
+  if (url.pathname === "/api/admin/logout" && request.method === "POST") {
+    const identity = await adminIdentity(request, env);
+    await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?")
+      .bind(identity.token_hash)
+      .run();
+    return json({ ok: true }, 200, { "Set-Cookie": cookie(request, "", 0) });
+  }
+  if (url.pathname === "/api/admin/settings" && request.method === "GET")
+    return json(editable(JSON.parse(settings.config), env));
+  if (url.pathname === "/api/admin/settings" && request.method === "PUT") {
+    const config = validateConfig(
+      await readJson(request),
+      JSON.parse(settings.config),
+      env,
+    );
+    await env.DB.prepare(
+      "UPDATE app_settings SET config=?,updated_at=? WHERE id=1",
+    )
+      .bind(JSON.stringify(config), Date.now())
+      .run();
+    return json(editable(config, env));
+  }
+  if (url.pathname === "/api/admin/storage-test" && request.method === "POST") {
+    const config = validateConfig(
+      await readJson(request),
+      JSON.parse(settings.config),
+      env,
+    );
+    const storage = createStorage(runtimeEnv(env, config));
+    const key = `uploads/${crypto.randomUUID()}`,
+      bytes = encoder.encode("SanZhong storage check");
+    let uploaded = false;
+    try {
+      await storage.put(key, bytes, "text/plain");
+      uploaded = true;
+      const head = await storage.head(key, bytes.length);
+      assert(head && head.size === bytes.length, 502, "存储测试读取失败。");
+      const file = await storage.get(key);
+      assert(file, 502, "存储测试读取失败。");
+      const actual = await new Response(file.body).text();
+      assert(actual === "SanZhong storage check", 502, "存储测试内容不一致。");
+    } finally {
+      if (uploaded) await storage.delete(key);
+    }
+    return json({ ok: true });
+  }
+  if (url.pathname === "/api/admin/password" && request.method === "PUT") {
+    const body = await readJson(request);
+    validatePassword(body.newPassword);
+    assert(
+      typeof body.currentPassword === "string" &&
+        body.currentPassword.length <= 128,
+      400,
+      "当前密码不正确。",
+    );
+    await authLimit(request, env);
+    assert(
+      (await passwordHash(body.currentPassword, settings.password_salt)) ===
+        settings.password_hash,
+      400,
+      "当前密码不正确。",
+    );
+    const salt = random(),
+      password_hash = await passwordHash(body.newPassword, salt);
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE app_settings SET password_hash=?,password_salt=?,updated_at=? WHERE id=1",
+      ).bind(password_hash, salt, Date.now()),
+      env.DB.prepare("DELETE FROM admin_sessions"),
+    ]);
+    return json({ ok: true }, 200, await loginSession(request, env.DB));
+  }
+  return null;
+}

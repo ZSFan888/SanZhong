@@ -1,0 +1,260 @@
+@import url("./style.css");
+body {
+  background: #f4f6ef;
+  color: #314a39;
+  padding: 0 0 40px;
+}
+.admin-shell {
+  max-width: 900px;
+  width: calc(100% - 40px);
+  margin: auto;
+}
+.admin-header {
+  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  font-size: 12px;
+  border-bottom: 1px solid #dfe5d6;
+}
+.admin-header span {
+  color: #8b977e;
+}
+.admin-header button {
+  font-size: 12px;
+}
+h1 {
+  font-family: "Noto Serif SC", serif;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+h2 {
+  font-size: 18px;
+  margin: 0 0 22px;
+  line-height: 1.5;
+}
+.panel {
+  background: #fffef9;
+  border: 1px solid #e0e6d7;
+  border-radius: 12px;
+  padding: 27px;
+  margin: 20px 0;
+}
+.auth-panel {
+  max-width: 440px;
+  margin: 55px auto;
+}
+.auth-panel h1 {
+  margin-bottom: 12px;
+}
+.auth-panel p,
+.dashboard-heading p {
+  font-size: 12px;
+  color: #8a977c;
+  line-height: 1.8;
+}
+.dashboard-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 34px;
+}
+.dashboard-heading > a {
+  font-size: 12px;
+  color: #879775;
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 22px;
+}
+label {
+  display: block;
+  font-size: 12px;
+  color: #718263;
+  margin: 17px 0 8px;
+}
+input,
+select {
+  width: 100%;
+  border: 1px solid #dbe3cf;
+  background: #fffefb;
+  border-radius: 6px;
+  color: #425b37;
+  min-height: 43px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+input::placeholder {
+  color: #a9b49c;
+}
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 20px;
+  border-radius: 6px;
+  font-size: 12px;
+  min-height: 40px;
+}
+.primary {
+  background: #2c513e;
+  color: #fffdf2;
+}
+.secondary {
+  background: #eef2e5;
+  color: #667b51;
+  border: 1px solid #dce4d0;
+}
+.auth-panel .primary {
+  width: 100%;
+  margin-top: 24px;
+}
+.hint {
+  font-size: 11px;
+  color: #93a181;
+  line-height: 1.8;
+  margin: 14px 0 20px;
+}
+small {
+  font-family: "Noto Sans SC", sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  margin-left: 9px;
+  color: #98a58b;
+}
+#test-storage {
+  margin-top: 12px;
+}
+#storage-result {
+  font-size: 11px;
+  margin-left: 12px;
+}
+.save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin: 25px 0 34px;
+}
+.save-bar > span {
+  font-size: 10px;
+  color: #98a58a;
+}
+#password-form .secondary {
+  margin-top: 20px;
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 17px;
+}
+.section-heading h2 {
+  margin: 0;
+}
+#status {
+  font-size: 12px;
+  line-height: 1.8;
+  color: #8c7157;
+  min-height: 22px;
+  position: sticky;
+  top: 0;
+  background: #f4f6eff5;
+  padding: 9px 0;
+  z-index: 5;
+}
+#status:empty {
+  display: none;
+}
+.post-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 15px 0;
+  border-top: 1px solid #e6ebde;
+}
+.post-row p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #839174;
+  margin: 7px 0;
+}
+.post-row strong {
+  font-size: 12px;
+}
+.post-row small {
+  font-size: 9px;
+  display: block;
+  margin: 5px 0 0;
+}
+.delete-post {
+  color: #ac765e;
+  font-size: 11px;
+  align-self: start;
+  padding: 7px;
+}
+.post-media {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.post-media a {
+  font-size: 10px;
+  border: 1px solid #dfe5d4;
+  border-radius: 4px;
+  padding: 5px;
+  color: #7a8e65;
+}
+#more-posts {
+  margin-top: 15px;
+}
+@media (max-width: 600px) {
+  .admin-shell {
+    width: calc(100% - 28px);
+  }
+  .admin-header {
+    height: 65px;
+    font-size: 11px;
+  }
+  .admin-header span {
+    font-size: 10px;
+  }
+  .field-grid {
+    grid-template-columns: 1fr;
+  }
+  .panel {
+    padding: 20px;
+    margin: 16px 0;
+  }
+  .auth-panel {
+    margin: 35px auto;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .dashboard-heading {
+    margin-top: 20px;
+  }
+  .save-bar > span {
+    max-width: 150px;
+    line-height: 1.8;
+  }
+  .save-bar {
+    position: sticky;
+    bottom: 0;
+    background: #f4f6eff5;
+    padding: 12px 0;
+    z-index: 4;
+  }
+  .section-heading .secondary {
+    padding-inline: 12px;
+  }
+}
