@@ -7,6 +7,7 @@ import {
   MEDIA_TYPES,
   matchesSignature,
 } from "../shared/limits.js";
+import { createStorage, storageProvider } from "./storage.js";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -143,12 +144,12 @@ async function rateLimit(env, request, action, limit, period, cost = 1) {
 
 async function cleanup(env) {
   const stale = await env.DB.prepare(
-    "SELECT id FROM media WHERE post_id IS NULL AND created_at < ? LIMIT 20",
+    "SELECT id,storage FROM media WHERE post_id IS NULL AND created_at < ? LIMIT 20",
   )
     .bind(Date.now() - DAY)
     .all();
   for (const row of stale.results) {
-    await env.R2.delete(`uploads/${row.id}`);
+    await createStorage(env, row.storage).delete(`uploads/${row.id}`);
     await env.DB.prepare("DELETE FROM media WHERE id = ? AND post_id IS NULL")
       .bind(row.id)
       .run();
@@ -164,6 +165,7 @@ async function cleanup(env) {
 }
 
 async function upload(request, env, ctx, url) {
+  const storage = createStorage(env);
   const mime = request.headers.get("Content-Type")?.split(";")[0].toLowerCase();
   assert(
     MEDIA_TYPES[mime],
@@ -193,17 +195,14 @@ async function upload(request, env, ctx, url) {
   const id = crypto.randomUUID();
   const key = `uploads/${id}`;
   try {
-    await env.R2.put(key, bytes, {
-      httpMetadata: { contentType: mime },
-      customMetadata: { originalName: name },
-    });
+    await storage.put(key, bytes, mime);
     await env.DB.prepare(
-      "INSERT INTO media(id,owner_id,name,mime,size,created_at) VALUES(?,?,?,?,?,?)",
+      "INSERT INTO media(id,owner_id,name,mime,size,created_at,storage) VALUES(?,?,?,?,?,?,?)",
     )
-      .bind(id, owner, name, mime, bytes.length, Date.now())
+      .bind(id, owner, name, mime, bytes.length, Date.now(), storage.provider)
       .run();
   } catch (error) {
-    await env.R2.delete(key).catch(() => {});
+    await storage.delete(key).catch(() => {});
     throw error;
   }
   ctx.waitUntil(
@@ -416,12 +415,13 @@ async function like(request, env, id) {
 async function mediaResponse(request, env, id) {
   assert(UUID.test(id), 404, "附件不存在。");
   const record = await env.DB.prepare(
-    "SELECT mime FROM media WHERE id = ? AND post_id IS NOT NULL",
+    "SELECT mime,size,storage FROM media WHERE id = ? AND post_id IS NOT NULL",
   )
     .bind(id)
     .first();
   assert(record, 404, "附件不存在或尚未发布。");
-  const head = await env.R2.head(`uploads/${id}`);
+  const storage = createStorage(env, record.storage);
+  const head = await storage.head(`uploads/${id}`, record.size);
   assert(head, 404, "附件不存在。");
   const headers = new Headers({
     "Content-Type": record.mime,
@@ -478,7 +478,7 @@ async function mediaResponse(request, env, id) {
   headers.set("Content-Length", String(range ? range.length : head.size));
   if (request.method === "HEAD")
     return new Response(null, { status: range ? 206 : 200, headers });
-  const object = await env.R2.get(`uploads/${id}`, range ? { range } : {});
+  const object = await storage.get(`uploads/${id}`, range);
   assert(object, 404, "附件不存在。");
   return new Response(object.body, { status: range ? 206 : 200, headers });
 }
@@ -490,12 +490,14 @@ async function deleteMemory(request, env, id) {
     (await digest(supplied)) === (await digest(`Bearer ${env.ADMIN_TOKEN}`));
   assert(authorized, 401, "管理密钥不正确。");
   assert(UUID.test(id), 404, "回忆不存在。");
-  const files = await env.DB.prepare("SELECT id FROM media WHERE post_id = ?")
+  const files = await env.DB.prepare(
+    "SELECT id,storage FROM media WHERE post_id = ?",
+  )
     .bind(id)
     .all();
+  for (const file of files.results)
+    await createStorage(env, file.storage).delete(`uploads/${file.id}`);
   await env.DB.prepare("DELETE FROM memories WHERE id = ?").bind(id).run();
-  if (files.results.length)
-    await env.R2.delete(files.results.map((item) => `uploads/${item.id}`));
   return json({ deleted: true });
 }
 
@@ -504,11 +506,14 @@ async function route(request, env, ctx) {
   const api = url.pathname.startsWith("/api/");
   const media = url.pathname.startsWith("/media/");
   if (!api && !media) return env.ASSETS.fetch(request);
-  assert(env.DB && env.R2, 503, "网站还没有配置完成，请联系站点维护者。");
+  assert(env.DB, 503, "数据库尚未配置，请联系站点维护者。");
   if (!["GET", "HEAD"].includes(request.method)) checkOrigin(request, url);
   if (url.pathname === "/api/health" && request.method === "GET") {
+    const storage = storageProvider(env);
+    createStorage(env, storage);
     await env.DB.prepare("SELECT id FROM memories LIMIT 1").first();
-    return json({ ok: true });
+    await env.DB.prepare("SELECT storage FROM media LIMIT 1").first();
+    return json({ ok: true, storage });
   }
   if (url.pathname === "/api/memories" && request.method === "GET")
     return list(request, env, url);

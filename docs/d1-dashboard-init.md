@@ -1,6 +1,6 @@
 # D1 网页控制台初始化
 
-由 `migrations/0001_initial.sql` 生成。仅用于首次部署时新建的空数据库。在 Cloudflare → D1 SQL database → 选择数据库 → Console，按下面顺序逐个复制 SQL 代码块并点击 Execute / Run。每个代码块是一条完整语句，触发器的 BEGIN 到 END 必须一起复制。
+由 `migrations/0001_initial.sql` 和 `0002_media_storage.sql` 生成，已包含 R2 / WebDAV 存储位置字段。仅用于首次部署时新建的空数据库。在 Cloudflare → D1 SQL database → 选择数据库 → Console，按下面顺序逐个复制 SQL 代码块并点击 Execute / Run。每个代码块是一条完整语句，触发器的 BEGIN 到 END 必须一起复制。
 
 表、索引和触发器都使用 IF NOT EXISTS，网页执行中断后可以重试。它不会升级已存在的表结构；已有站点不要用它代替后续迁移。
 
@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS media (
   mime TEXT NOT NULL,
   size INTEGER NOT NULL,
   position INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  storage TEXT NOT NULL DEFAULT 'r2' CHECK(storage IN ('r2', 'webdav'))
 );
 ```
 
@@ -136,4 +137,10 @@ SELECT type, name FROM sqlite_schema WHERE name IN ('sessions', 'memories', 'med
 INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0001_initial.sql');
 ```
 
-完成后回到 [README 部署教程](../README.md)，继续创建 R2 存储桶并配置资源绑定。
+## 16. 标记存储字段迁移已完成
+
+```sql
+INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0002_media_storage.sql');
+```
+
+完成后回到 [README 部署教程](../README.md)，选择 R2 或 WebDAV 并配置资源。已有旧站点按 [WebDAV 升级教程](webdav.md) 添加存储字段，不要重建数据库。

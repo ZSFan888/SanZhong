@@ -14,9 +14,14 @@ const schema = await fs.readFile(
   new URL("../migrations/0001_initial.sql", import.meta.url),
   "utf8",
 );
+const storageSchema = await fs.readFile(
+  new URL("../migrations/0002_media_storage.sql", import.meta.url),
+  "utf8",
+);
 function database() {
   const db = new DatabaseSync(":memory:");
   db.exec(schema);
+  db.exec(storageSchema);
   const prepare = (sql, args = []) => ({
     sql,
     args,
@@ -479,4 +484,112 @@ test("format detection supports mobile filenames and rejects disguised markup", 
     matchesSignature(new TextEncoder().encode("<svg>"), "image/png"),
     false,
   );
+});
+
+test("WebDAV selection needs no R2 binding and health never exposes credentials", async () => {
+  const f = fixture();
+  try {
+    delete f.env.R2;
+    Object.assign(f.env, {
+      STORAGE_PROVIDER: "webdav",
+      WEBDAV_URL: "https://dav.example/class/",
+      WEBDAV_USERNAME: "student",
+      WEBDAV_PASSWORD: "do-not-expose",
+    });
+    const a = f.client();
+    const health = await a("/api/health");
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { ok: true, storage: "webdav" });
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: post() })).status,
+      201,
+    );
+    assert.equal((await (await a("/api/memories")).json()).total, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("WebDAV API saves provider ownership, serves media after switching defaults, and deletes files", async (t) => {
+  const f = fixture();
+  const objects = new Map();
+  const base = "https://dav.example/class/";
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.startsWith(base));
+    assert.equal(options.redirect, "manual");
+    assert.equal(
+      options.headers.Authorization,
+      `Basic ${btoa("student:app-password")}`,
+    );
+    if (options.method === "MKCOL") return new Response(null, { status: 405 });
+    if (options.method === "PUT") {
+      objects.set(url, options.body.slice());
+      return new Response(null, { status: 201 });
+    }
+    const content = objects.get(url);
+    if (!content) return new Response(null, { status: 404 });
+    if (options.method === "DELETE") {
+      objects.delete(url);
+      return new Response(null, { status: 204 });
+    }
+    // Deliberately ignore Range to exercise the streaming fallback through the public API.
+    return new Response(options.method === "HEAD" ? null : content, {
+      headers: { "Content-Length": String(content.length) },
+    });
+  });
+  try {
+    delete f.env.R2;
+    Object.assign(f.env, {
+      STORAGE_PROVIDER: "webdav",
+      WEBDAV_URL: base,
+      WEBDAV_USERNAME: "student",
+      WEBDAV_PASSWORD: "app-password",
+    });
+    const a = f.client("uploader"),
+      b = f.client("viewer");
+    const uploaded = await a("/api/uploads?name=class.png", {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: png,
+    });
+    assert.equal(uploaded.status, 201);
+    const media = await uploaded.json();
+    assert.equal(
+      (
+        await f.DB.prepare("SELECT storage FROM media WHERE id = ?")
+          .bind(media.id)
+          .first()
+      ).storage,
+      "webdav",
+    );
+    assert.equal((await b(`/media/${media.id}`)).status, 404);
+    const entry = post({ mediaIds: [media.id] });
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: entry })).status,
+      201,
+    );
+    assert.equal((await b("/api/memories")).status, 200);
+    f.env.STORAGE_PROVIDER = "r2";
+    const range = await b(`/media/${media.id}`, {
+      headers: { Range: "bytes=3-6" },
+    });
+    assert.equal(range.status, 206);
+    assert.equal(range.headers.get("Content-Range"), `bytes 3-6/${png.length}`);
+    assert.deepEqual(
+      new Uint8Array(await range.arrayBuffer()),
+      png.slice(3, 7),
+    );
+    assert.equal(
+      (
+        await b(`/api/admin/memories/${entry.id}`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer test-admin" },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(objects.size, 0);
+  } finally {
+    await f.close();
+  }
 });

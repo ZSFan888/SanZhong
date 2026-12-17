@@ -3,6 +3,7 @@
   "name": "sanzhong",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-17",
+  "vars": { "STORAGE_PROVIDER": "r2" },
   "d1_databases": [
     {
       "binding": "DB",
