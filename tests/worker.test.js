@@ -201,6 +201,20 @@ const post = (overrides = {}) => ({
   ...overrides,
 });
 
+test("latency probe bypasses database and storage and cannot be cached", async () => {
+  for (const method of ["GET", "HEAD"]) {
+    const response = await worker.fetch(
+      new Request("https://school.test/api/ping?t=123", { method }),
+      {},
+      {},
+    );
+    assert.equal(response.status, 204);
+    assert.ok(response.headers.get("Cache-Control").includes("no-store"));
+    assert.equal(response.headers.get("Set-Cookie"), null);
+    assert.equal(await response.text(), "");
+  }
+});
+
 test("shared posts, escaping-safe payloads, idempotent publishing and persistent likes", async () => {
   const f = fixture();
   try {

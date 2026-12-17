@@ -1,4 +1,5 @@
 import { requestJson, uploadFile } from "./api.js";
+import { createUploadProgress } from "./progress.js";
 import { notify as toast, busyButton, applyAppearance } from "./ui.js";
 import {
   MAX_FILE_SIZE,
@@ -59,6 +60,9 @@ const textInput = document.querySelector("#memory-text");
 const fileInput = document.querySelector("#media-input");
 const errorMessage = document.querySelector("#form-error");
 const attachmentGrid = document.querySelector("#attachment-grid");
+const uploadProgress = createUploadProgress(
+  document.querySelector("#upload-progress"),
+);
 let posts = [];
 let nextCursor = null;
 let totalCount = 0;
@@ -330,7 +334,8 @@ form.addEventListener("submit", async (event) => {
   busyButton(submit, "发布中");
   const progress = document.querySelector("#upload-progress");
   const progressLabel = document.querySelector("#upload-progress-label");
-  progress.hidden = false;
+  uploadProgress.reset();
+  progress.hidden = selectedFiles.length === 0;
   errorMessage.textContent = "";
   let completed = 0;
   const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
@@ -341,16 +346,14 @@ form.addEventListener("submit", async (event) => {
       let uploaded = uploadedFiles.get(file);
       if (!uploaded) {
         uploaded = await uploadFile(file, mediaType(file), (fraction) => {
-          progress.value = Math.round(
-            ((completed + file.size * fraction) / totalBytes) * 100,
+          uploadProgress.set(
+            ((completed + file.size * fraction) / totalBytes) * 95,
           );
         });
         uploadedFiles.set(file, uploaded);
       }
       completed += file.size;
-      progress.value = totalBytes
-        ? Math.round((completed / totalBytes) * 100)
-        : 100;
+      uploadProgress.set(totalBytes ? (completed / totalBytes) * 95 : 0);
       mediaIds.push(uploaded.id);
     }
     progressLabel.textContent = "正在保存这段回忆…";
@@ -359,6 +362,7 @@ form.addEventListener("submit", async (event) => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: pendingPostId, nickname, text, mediaIds }),
     });
+    if (totalBytes) await uploadProgress.finish();
     try {
       localStorage.setItem("our-year-nickname", nickname);
     } catch {}
@@ -380,7 +384,7 @@ form.addEventListener("submit", async (event) => {
     submitting = false;
     controls.forEach((control) => (control.disabled = false));
     progress.hidden = true;
-    progress.value = 0;
+    uploadProgress.reset();
     progressLabel.textContent = "";
     submit.textContent = "发布";
     submit.removeAttribute("aria-busy");

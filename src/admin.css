@@ -8,7 +8,8 @@ body {
   margin: auto;
 }
 .admin-header {
-  height: 86px;
+  height: 104px;
+  padding-top: 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -323,7 +324,7 @@ small {
     width: calc(100% - 28px);
   }
   .admin-header {
-    height: 68px;
+    height: 94px;
     font-size: 11px;
   }
   .admin-header span {

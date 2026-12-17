@@ -542,6 +542,14 @@ async function deleteMemory(request, env, id) {
 
 async function route(request, env, ctx) {
   const url = new URL(request.url);
+  if (url.pathname === "/api/ping" && ["GET", "HEAD"].includes(request.method))
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   const api = url.pathname.startsWith("/api/");
   const media = url.pathname.startsWith("/media/");
   if (!api && !media && url.pathname !== "/") return env.ASSETS.fetch(request);

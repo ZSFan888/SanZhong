@@ -1,4 +1,5 @@
 import "./viewport.js";
+import "./latency.js";
 
 let toastTimer;
 export function notify(message) {

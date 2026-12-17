@@ -131,13 +131,20 @@
           class="upload-progress-label"
           role="status"
         ></p>
-        <progress
+        <div
           id="upload-progress"
-          max="100"
-          value="0"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
           aria-label="上传进度"
           hidden
-        ></progress>
+        >
+          <div class="upload-progress-track">
+            <span class="upload-progress-fill"></span>
+          </div>
+          <span class="upload-progress-value">0%</span>
+        </div>
         <p class="form-error" id="form-error" role="alert"></p>
         <div class="composer-footer">
           <button
