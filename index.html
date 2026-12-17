@@ -32,7 +32,7 @@
             class="button button-primary desktop-publish"
             data-open-composer
           >
-            <span data-icon="plus"></span> 发布回忆
+            <span data-icon="plus"></span> 发布
           </button>
         </div>
         <div class="wall-toolbar">
@@ -91,8 +91,8 @@
     <button
       class="mobile-publish"
       data-open-composer
-      aria-label="发布回忆"
-      title="发布回忆"
+      aria-label="发布"
+      title="发布"
     >
       <span data-icon="plus"></span>
     </button>
@@ -104,10 +104,7 @@
     >
       <form id="memory-form">
         <div class="dialog-heading">
-          <div>
-            <p class="eyebrow">A LITTLE NOTE, A LASTING MEMORY</p>
-            <h2 id="composer-title">留一段，属于你的回忆<span>。</span></h2>
-          </div>
+          <h2 id="composer-title">发布</h2>
           <button
             class="icon-button close-dialog"
             type="button"
@@ -115,35 +112,26 @@
             data-icon="x"
           ></button>
         </div>
-        <p class="dialog-description">
-          一张照片、一段视频，或是一句想说的话，都很好。
-        </p>
-        <label class="field-label" for="nickname"
-          >怎么称呼你 <span>必填</span></label
-        >
-        <input
-          id="nickname"
-          name="nickname"
-          type="text"
-          placeholder="写下大家熟悉的昵称"
-          maxlength="20"
-          required
-          autocomplete="nickname"
-        />
-        <p class="field-hint">
-          昵称会在这个浏览器记住，下次自动填好，随时可以修改。
-        </p>
-        <div class="field-label text-label">
-          <label for="memory-text">想留下什么？</label
-          ><span id="text-count">0 / 2000</span>
+        <div class="form-row">
+          <label class="field-label" for="nickname">昵称：</label>
+          <input
+            id="nickname"
+            name="nickname"
+            type="text"
+            maxlength="20"
+            required
+            autocomplete="nickname"
+          />
         </div>
-        <textarea
-          id="memory-text"
-          name="text"
-          placeholder="比如：还记得那天下午，我们……"
-          maxlength="2000"
-          rows="5"
-        ></textarea>
+        <div class="form-row message-row">
+          <label class="field-label" for="memory-text">留言：</label>
+          <textarea
+            id="memory-text"
+            name="text"
+            maxlength="2000"
+            rows="4"
+          ></textarea>
+        </div>
         <div class="upload-area" id="upload-area">
           <input
             id="media-input"
@@ -153,8 +141,8 @@
             hidden
           /><button type="button" class="upload-button" id="choose-files">
             <span class="upload-icon" data-icon="image-plus"></span
-            ><strong>添加照片或视频</strong
-            ><small>也可以把文件拖到这里 · 最多 9 个，每个不超过 30 MB</small>
+            ><strong>添加图片 / 视频</strong
+            ><small>最多 9 个，每个 30 MB</small>
           </button>
         </div>
         <div class="attachment-grid" id="attachment-grid"></div>
@@ -172,13 +160,12 @@
         ></progress>
         <p class="form-error" id="form-error" role="alert"></p>
         <div class="composer-footer">
-          <p><span data-icon="heart"></span> 认真收藏每一个瞬间</p>
           <button
             type="submit"
             class="button button-primary"
             id="submit-memory"
           >
-            发布回忆 <span data-icon="arrow-up-right"></span>
+            发布
           </button>
         </div>
       </form>

@@ -101,7 +101,7 @@ function renderCards() {
   document.querySelector("#memory-count").textContent = totalCount;
   if (!posts.length) {
     grid.innerHTML =
-      '<div class="empty-state"><span class="empty-flower">✳</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p><button class="button button-primary" data-empty-publish>留下第一条回忆</button></div>';
+      '<div class="empty-state"><span class="empty-flower">✳</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p><button class="button button-primary" data-empty-publish>发布</button></div>';
     return;
   }
   grid.innerHTML = posts
@@ -190,12 +190,6 @@ nicknameInput.addEventListener("input", () => {
     /* The form remains usable if localStorage is unavailable. */
   }
 });
-textInput.addEventListener(
-  "input",
-  () =>
-    (document.querySelector("#text-count").textContent =
-      `${textInput.value.length} / 2000`),
-);
 document
   .querySelector("#choose-files")
   .addEventListener("click", () => fileInput.click());
@@ -273,7 +267,7 @@ form.addEventListener("submit", async (event) => {
   const nickname = nicknameInput.value.trim();
   const text = textInput.value.trim();
   if (!nickname) {
-    errorMessage.textContent = "先写下你的昵称，让大家知道这是谁的回忆。";
+    errorMessage.textContent = "请输入昵称。";
     nicknameInput.focus();
     return;
   }
@@ -332,7 +326,6 @@ form.addEventListener("submit", async (event) => {
       localStorage.setItem("our-year-nickname", nickname);
     } catch {}
     textInput.value = "";
-    document.querySelector("#text-count").textContent = "0 / 2000";
     selectedFiles = [];
     uploadedFiles.clear();
     pendingPostId = null;
@@ -345,7 +338,7 @@ form.addEventListener("submit", async (event) => {
     submitting = false;
     composer.close();
     document.querySelector("#memories").scrollIntoView({ behavior: "smooth" });
-    toast("回忆已发布，大家都能看到了。");
+    toast("已发布。");
     await loadPosts();
   } catch (error) {
     errorMessage.textContent = error.message;
@@ -355,7 +348,7 @@ form.addEventListener("submit", async (event) => {
     progress.hidden = true;
     progress.value = 0;
     progressLabel.textContent = "";
-    submit.innerHTML = `发布回忆 ${icon("arrow-up-right")}`;
+    submit.textContent = "发布";
   }
 });
 

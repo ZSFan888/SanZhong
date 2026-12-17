@@ -714,6 +714,7 @@ body.dialog-open {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+  margin-bottom: 22px;
 }
 .dialog-heading .eyebrow {
   font-size: 8px;
@@ -754,9 +755,22 @@ body.dialog-open {
   gap: 8px;
   align-items: center;
   font-size: 12px;
-  margin-bottom: 9px;
+  margin: 0;
   color: #647357;
   font-weight: 500;
+}
+.form-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.message-row {
+  align-items: start;
+}
+.message-row .field-label {
+  padding-top: 12px;
 }
 .field-label > span {
   font-size: 9px;
@@ -895,7 +909,7 @@ body.dialog-open {
 .composer-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   border-top: 1px solid #e5e9dd;
   margin-top: 20px;
