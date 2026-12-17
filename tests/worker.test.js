@@ -91,9 +91,9 @@ function bucket() {
 }
 function fixture() {
   const DB = database();
-  const MEDIA = bucket();
+  const R2 = bucket();
   const tasks = [];
-  const env = { DB, MEDIA, ADMIN_TOKEN: "test-admin" };
+  const env = { DB, R2, ADMIN_TOKEN: "test-admin" };
   const cookies = new Map();
   let ip = 0;
   const client =
@@ -129,7 +129,7 @@ function fixture() {
     };
   return {
     DB,
-    MEDIA,
+    R2,
     env,
     client,
     nextIp() {
@@ -302,7 +302,7 @@ test("uploads belong to the uploader, only published media is public, byte range
       200,
     );
     assert.equal((await b(`/media/${media.id}`)).status, 404);
-    assert.equal(f.MEDIA.files.size, 0);
+    assert.equal(f.R2.files.size, 0);
   } finally {
     await f.close();
   }

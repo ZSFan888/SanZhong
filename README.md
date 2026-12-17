@@ -16,62 +16,167 @@
 - 后端校验大小、格式签名、昵称、文字和附件归属；禁止 SVG/HTML 上传；文本以纯文本显示；同源提交校验及 IP 频率限制。
 - 未发布附件在 24 小时后，由后续上传触发清理；没有持续访问时不会定时清理。管理删除接口可删除投稿和关联文件。
 
-## 部署到 Cloudflare Pages
+## 部署到 Cloudflare Pages（全程网页操作）
 
-需要已开通 D1 和 R2 的 Cloudflare 账号。R2 存储及流量按 Cloudflare 套餐规则计费。本项目不把用户上传文件存进 GitHub 或 Pages 静态资源。
+下面只需要 **Cloudflare 网站和 GitHub 网站**，不用在电脑上安装 Node.js、运行命令或上传压缩包。Cloudflare 会从 GitHub 拉取源码，安装依赖并构建页面和后端。
 
-### 1. 安装与登录
+使用同一个 Cloudflare 账号创建 D1、R2 和 Pages 项目。D1 保存留言及文件信息，R2 保存图片、视频，Pages 提供网站和接口。R2 首次开通可能要求添加付款方式，费用以 Cloudflare 当前套餐为准。
 
-使用 Node.js 22 或更新的 LTS：
+### 部署时需要填写的名称
 
-```sh
-npm ci
-npx wrangler login
+| 类型       | 默认资源名       | 绑定变量名 |
+| ---------- | ---------------- | ---------- |
+| D1 数据库  | `sanzhong-db`    | `DB`       |
+| R2 存储桶  | `sanzhong-media` | `R2`       |
+| Pages 项目 | `sanzhong`       | 不需要     |
+
+**R2 的变量名是大写 `R2`。**存储桶名称仍然可以叫 `sanzhong-media`，不需要改成 `R2`。这里的变量是 **R2 bucket 类型的资源绑定**，不是填写在 Variables and Secrets 里的普通字符串，也不需要 R2 API Token、Access Key、Secret Key 或公开访问地址。
+
+### 1. 在 Cloudflare 创建 D1 数据库
+
+1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)，选择要部署的账号。
+2. 在左侧找到 **Storage & databases / 存储与数据库 → D1 SQL database**。也可以从控制台搜索框搜索 `D1`。
+3. 点击 **Create database / 创建数据库**。
+4. 数据库名称填写 `sanzhong-db`，位置可以使用默认值，然后创建。
+5. 打开刚创建的数据库，在 **Overview / 概览** 中复制 **Database ID**。它是一串类似 `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` 的标识，后面填写配置时要用。
+
+数据库名称和 Database ID 都要对应刚创建的实际资源；不要把账号 ID 当成数据库 ID。
+
+### 2. 在 D1 网页控制台初始化数据表
+
+**只创建数据库还不能发布，需要先建立数据表。**
+
+1. 在 `sanzhong-db` 页面进入 **Console / 控制台**。
+2. 打开本仓库的 **[D1 网页初始化 SQL 教程](docs/d1-dashboard-init.md)**。
+3. 按该文件的顺序，将每个 SQL 代码块复制到 D1 控制台，点击 **Execute / Run / 执行**，确认成功后再运行下一个。
+4. 每个代码块是一条完整语句。两个触发器要分别把 `CREATE TRIGGER` 到 `END;` 一起复制，不要按分号拆开。
+5. 教程末尾有验证查询，应看到 6 个表、5 个索引、2 个触发器；确认成功后，按最后一步写入初始迁移记录。
+
+网页初始化脚本来自项目的初始迁移，使用 `IF NOT EXISTS`，中断后可以重试。**已有正常使用的数据库不需要重新初始化，也不要删除表或清空数据。**未来升级表结构时按对应迁移说明操作。
+
+### 3. 在 Cloudflare 创建 R2 存储桶
+
+1. 返回 Cloudflare 控制台，在左侧进入 **Storage & databases → R2 Object Storage**。找不到时搜索 `R2`。
+2. 如未开通，按网页提示开通 R2。
+3. 点击 **Create bucket / 创建存储桶**。
+4. 名称填写 `sanzhong-media`，位置默认自动选择即可，存储类型选择 **Standard / 标准**。
+5. 创建后记下实际存储桶名称。
+
+此网站通过 Pages 的 `R2` 绑定读写文件，**无需开启 Public Development URL / r2.dev、配置公开域名或额外设置 CORS**，桶保持私有即可。
+
+### 4. 在 GitHub 编辑 wrangler.jsonc
+
+本项目通过仓库中的 `wrangler.jsonc` 管理 Pages 绑定。配置文件是资源绑定的配置来源，Cloudflare 网页上同名字段可能只读；所以应先在 GitHub 填好配置，而不是只在 Cloudflare 添加一个名为 `R2` 的文本变量。
+
+1. 在仓库 `main` 分支打开 [wrangler.jsonc](wrangler.jsonc)。
+2. 点击右上角铅笔图标 **Edit this file / 编辑文件**。
+3. 按下面示例填写；`database_id` 必须换成第 1 步复制的真实 ID：
+
+```jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sanzhong",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-17",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sanzhong-db",
+      "database_id": "替换成你的真实 Database ID",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "R2",
+      "bucket_name": "sanzhong-media",
+    },
+  ],
+}
 ```
 
-### 2. 创建数据库与存储桶
+4. 如果资源使用了其他名字，修改 `database_name` 和 `bucket_name`；**`binding` 保持 `DB` 和 `R2`，区分大小写**。`name` 保持与准备创建的 Pages 项目名一致。
+5. 点击 **Commit changes / 提交更改**，选择直接提交到 `main` 并确认。Database ID 是资源标识，不是访问密钥。
 
-```sh
-npx wrangler d1 create sanzhong-db
-npx wrangler r2 bucket create sanzhong-media
+配置里的全零数据库 ID 仅供本地开发，线上必须替换。以上修改完成后，再进行 Pages 首次部署。
+
+### 5. 创建 Pages 项目并连接 GitHub
+
+1. 在 Cloudflare 左侧进入 **Workers & Pages**。
+2. 点击 **Create application / 创建应用**。
+3. 页面可能优先展示 Workers，找到 **Continue to Pages / Get started / 继续使用 Pages**，选择 **Pages**，然后点 **Connect to Git / Import an existing Git repository / 连接 Git 仓库**。不要选择创建普通 Worker，也不要选直接上传静态文件。
+4. 选择 GitHub，按提示授权 Cloudflare 访问 `ZSFan888/SanZhong`。这是私有仓库，如列表里找不到，到 GitHub 的 Cloudflare GitHub App 授权设置中给它添加该仓库的访问权限，然后刷新列表。
+5. 选择 `SanZhong`，点击 **Begin setup / 开始设置**，填写：
+
+| 配置项                                | 应填写的值                                        |
+| ------------------------------------- | ------------------------------------------------- |
+| Project name / 项目名                 | `sanzhong`，与 `wrangler.jsonc` 的 `name` 一致    |
+| Production branch / 生产分支          | `main`                                            |
+| Framework preset / 框架预设           | `None`                                            |
+| Build command / 构建命令              | `npm run build`                                   |
+| Build output directory / 构建输出目录 | `dist`                                            |
+| Root directory / 根目录               | 留空，使用仓库根目录                              |
+| Environment variable / 构建环境变量   | `NODE_VERSION` = `22`；仓库也提供 `.node-version` |
+
+6. 点击 **Save and Deploy / 保存并部署**，等待依赖安装、构建和部署完成。
+7. 成功后记录 Cloudflare 提供的生产网址，例如 `https://sanzhong.pages.dev`。如果项目名已占用，使用其他名称，同时把 `wrangler.jsonc` 中的 `name` 改成实际项目名并重新部署。
+
+`npm run build` 会生成 `dist/_worker.js` 后端和 `dist/_routes.json` 路由配置。Cloudflare 会一起部署，不需要额外创建 Worker，不需要部署命令或手动上传 `dist`。
+
+### 6. 核对绑定并完成首次验证
+
+1. 打开 Pages 项目 → **Settings / 设置 → Bindings / 绑定**，选择 **Production / 生产环境**（如果有环境切换）。
+2. 确认配置文件带来的绑定对应实际资源：
+
+| 资源类型    | Variable name / 变量名 | 选择的资源                            |
+| ----------- | ---------------------- | ------------------------------------- |
+| D1 database | `DB`                   | `sanzhong-db` 或你实际创建的数据库    |
+| R2 bucket   | `R2`                   | `sanzhong-media` 或你实际创建的存储桶 |
+
+3. 如果界面提示绑定由 Wrangler 文件管理、无法编辑，属于正常现象；回到 GitHub 修改 `wrangler.jsonc` 并提交即可。不要另加 `DB` 或 `R2` 字符串环境变量。
+4. 打开 `https://你的项目.pages.dev/api/health`，正常应显示：
+
+```json
+{ "ok": true }
 ```
 
-将第一条命令返回的真实 `database_id` 填入 [wrangler.jsonc](wrangler.jsonc)，替换全零占位值。如果使用已有资源，可修改 `database_name`、`database_id` 和 `bucket_name`。**绑定名必须保持 `DB` 与 `MEDIA`**。
+5. 打开首页试发一条纯文字，再用另一个浏览器或手机打开，确认能看到同一条内容。
+6. 再试发一张图片和一个小的 MP4，确认图片可放大、视频可播放，刷新后内容仍在。
 
-执行生产数据库初始化：
+健康接口只检查资源绑定是否存在、D1 的 `memories` 表是否可查询；图片和视频的实际上传、读取需要单独试发验证。
 
-```sh
-npm run db:remote
-```
+### 7. 后续更新、重新部署和自定义域名
 
-### 3. 在 Pages 连接 GitHub
+- **更新代码**：提交到 `main` 后，Pages 会自动构建并部署。正常更新不会清空 D1 或 R2。
+- **手动重试**：Pages 项目 → **Deployments / 部署** → 对应部署的菜单 → **Retry deployment / 重试部署**。如果刚改了 GitHub 配置，确认重试的是包含最新提交的部署；也可以等待该提交触发的新构建。
+- **自定义域名**：Pages 项目 → **Custom domains / 自定义域 → Set up a custom domain / 设置自定义域**，输入域名，按照网页提示添加 DNS 并等待证书生效。不需要修改代码里的图片地址。
+- **预览分支**：目前配置默认让生产和预览使用同一组资源。如果启用分支预览并希望隔离数据，需要创建独立的预览数据库和桶，并在 `wrangler.jsonc` 的 `env.preview` 配置对应的 `DB`、`R2`；预览数据库也要初始化。
 
-Cloudflare 控制台 → Workers & Pages → 创建应用 → Pages → 连接 GitHub 仓库 `ZSFan888/SanZhong`，配置：
+### 已经部署过旧版：将 MEDIA 改为 R2
 
-| 配置项       | 值                                                                |
-| ------------ | ----------------------------------------------------------------- |
-| 项目名       | `sanzhong`（如已占用，使用其他名称并修改 wrangler.jsonc 的 name） |
-| 生产分支     | `main`                                                            |
-| 框架预设     | None                                                              |
-| 根目录       | `/`                                                               |
-| 构建命令     | `npm run build`                                                   |
-| 构建输出目录 | `dist`                                                            |
-| Node.js      | `22`，仓库也提供 `.node-version`                                  |
+只改绑定名称，**不要新建数据库、不要清空文件，也不需要改 `media` 数据表或 `/media/` 路径**。
 
-配置文件声明了 `DB`（D1）与 `MEDIA`（R2）绑定。部署后在项目 Settings → Bindings 中确认两者都存在，并指向上一步创建的资源。
+1. 保留原来的 D1 `database_id`、`database_name` 和 R2 `bucket_name`。
+2. 确认代码已更新到本仓库最新 `main`。后端现在通过 `env.R2` 访问存储桶。
+3. 通过 GitHub 网页检查 `wrangler.jsonc`：`r2_buckets` 中 `binding` 为 `R2`，`bucket_name` 仍为原来的桶名。
+4. 提交并等待 Pages 部署完成；到 Settings → Bindings 确认 R2 bucket 的变量名已变为 `R2`。
+5. 如果旧项目此前完全通过控制台管理绑定、没有采用仓库配置，则在 **Add binding → R2 bucket** 中填变量名 `R2`，选择原来的桶，然后重新部署。代码使用 `R2` 后，旧的 `MEDIA` 绑定不再使用。
+6. 打开之前发过的图片和视频，再试发一个新文件，确认读写正常。
 
-生成的 `dist/_worker.js` 是 Pages 高级模式后端；`dist/_routes.json` 让 `/api/*` 和 `/media/*` 进入后端，其余静态资源直接由 Pages 提供。不要只上传 HTML/CSS，也不要丢掉 `_worker.js`。
+### 常见问题
 
-默认预览分支也会使用配置中相同的数据库与桶；如需隔离预览数据，请配置专用预览资源后再使用分支预览。
+| 现象                                         | 检查方法                                                                                        |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| GitHub 仓库列表里没有 SanZhong               | 给 Cloudflare GitHub App 授予该私有仓库权限，确认登录的是有仓库访问权的账号                     |
+| 构建时报找不到数据库或无权访问               | 检查 `database_id` 是否仍为全零、是否复制错 ID，以及 D1、R2 与 Pages 是否在同一 Cloudflare 账号 |
+| 网页提示“网站还没有配置完成”                 | 检查 `DB` 是否为 D1 绑定、`R2` 是否为 R2 bucket 绑定，并确认已部署最新配置                      |
+| 接口失败，日志出现 `no such table: memories` | D1 还没初始化，或绑定到了另一个数据库，按第 2 步建立表                                          |
+| 控制台无法编辑资源绑定                       | 仓库配置已接管这些字段，请在 GitHub 编辑 `wrangler.jsonc` 后重新部署                            |
+| 首页正常，但上传失败                         | 检查 `R2` 绑定、桶名称及 R2 开通状态；每个文件不得超过 30 MiB                                   |
+| 视频上传成功但无法播放                       | 优先换成 H.264/AAC 编码的 MP4；文件扩展名为 MP4 不代表编码一定兼容                              |
+| 修改后看起来没变化                           | 在 Deployments 中核对最新成功部署的提交和网址，再刷新页面                                       |
 
-如使用命令行直接部署，创建 Pages 项目后运行：
-
-```sh
-npx wrangler pages project create sanzhong --production-branch main
-npm run deploy
-```
-
-首次上线后访问 `https://你的项目.pages.dev/api/health`，应返回 `{"ok":true}`，然后用两个浏览器验证发布、图片、视频和点赞。
+官方参考：[Pages 连接 GitHub](https://developers.cloudflare.com/pages/get-started/git-integration/)、[Pages 配置文件](https://developers.cloudflare.com/pages/functions/wrangler-configuration/)、[资源绑定](https://developers.cloudflare.com/pages/functions/bindings/)、[D1 控制台](https://developers.cloudflare.com/d1/get-started/)。网页菜单可能随语言和控制台版本略有差异，以对应功能名称为准。
 
 ## 管理删除
 

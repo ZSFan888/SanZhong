@@ -148,7 +148,7 @@ async function cleanup(env) {
     .bind(Date.now() - DAY)
     .all();
   for (const row of stale.results) {
-    await env.MEDIA.delete(`uploads/${row.id}`);
+    await env.R2.delete(`uploads/${row.id}`);
     await env.DB.prepare("DELETE FROM media WHERE id = ? AND post_id IS NULL")
       .bind(row.id)
       .run();
@@ -193,7 +193,7 @@ async function upload(request, env, ctx, url) {
   const id = crypto.randomUUID();
   const key = `uploads/${id}`;
   try {
-    await env.MEDIA.put(key, bytes, {
+    await env.R2.put(key, bytes, {
       httpMetadata: { contentType: mime },
       customMetadata: { originalName: name },
     });
@@ -203,7 +203,7 @@ async function upload(request, env, ctx, url) {
       .bind(id, owner, name, mime, bytes.length, Date.now())
       .run();
   } catch (error) {
-    await env.MEDIA.delete(key).catch(() => {});
+    await env.R2.delete(key).catch(() => {});
     throw error;
   }
   ctx.waitUntil(
@@ -421,7 +421,7 @@ async function mediaResponse(request, env, id) {
     .bind(id)
     .first();
   assert(record, 404, "附件不存在或尚未发布。");
-  const head = await env.MEDIA.head(`uploads/${id}`);
+  const head = await env.R2.head(`uploads/${id}`);
   assert(head, 404, "附件不存在。");
   const headers = new Headers({
     "Content-Type": record.mime,
@@ -478,7 +478,7 @@ async function mediaResponse(request, env, id) {
   headers.set("Content-Length", String(range ? range.length : head.size));
   if (request.method === "HEAD")
     return new Response(null, { status: range ? 206 : 200, headers });
-  const object = await env.MEDIA.get(`uploads/${id}`, range ? { range } : {});
+  const object = await env.R2.get(`uploads/${id}`, range ? { range } : {});
   assert(object, 404, "附件不存在。");
   return new Response(object.body, { status: range ? 206 : 200, headers });
 }
@@ -495,7 +495,7 @@ async function deleteMemory(request, env, id) {
     .all();
   await env.DB.prepare("DELETE FROM memories WHERE id = ?").bind(id).run();
   if (files.results.length)
-    await env.MEDIA.delete(files.results.map((item) => `uploads/${item.id}`));
+    await env.R2.delete(files.results.map((item) => `uploads/${item.id}`));
   return json({ deleted: true });
 }
 
@@ -504,7 +504,7 @@ async function route(request, env, ctx) {
   const api = url.pathname.startsWith("/api/");
   const media = url.pathname.startsWith("/media/");
   if (!api && !media) return env.ASSETS.fetch(request);
-  assert(env.DB && env.MEDIA, 503, "网站还没有配置完成，请联系站点维护者。");
+  assert(env.DB && env.R2, 503, "网站还没有配置完成，请联系站点维护者。");
   if (!["GET", "HEAD"].includes(request.method)) checkOrigin(request, url);
   if (url.pathname === "/api/health" && request.method === "GET") {
     await env.DB.prepare("SELECT id FROM memories LIMIT 1").first();
