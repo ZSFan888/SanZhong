@@ -59,7 +59,7 @@ try {
       accentTheme: "ocean",
     },
   });
-  await page.goto(base, { waitUntil: "networkidle" });
+  await page.goto(base, { waitUntil: "domcontentloaded" });
   async function image(width, height) {
     const raw = await page.evaluate(
       ([width, height]) => {
@@ -129,7 +129,7 @@ try {
       ).ok(),
     );
   }
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -223,7 +223,7 @@ try {
   release();
   await page.locator("#composer-dialog").waitFor({ state: "hidden" });
   await page.unroute("**/api/memories");
-  await page.goto(base + "/admin", { waitUntil: "networkidle" });
+  await page.goto(base + "/admin", { waitUntil: "domcontentloaded" });
   await page.locator("#dashboard").waitFor({ state: "visible" });
   await page.locator("#save-settings").click();
   await page.waitForFunction(() =>
@@ -250,7 +250,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#toast").classList.contains("show"),
   );
-  await page.goto(base, { waitUntil: "networkidle" });
+  await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -273,7 +273,7 @@ try {
   });
   const reduced = await browser.newContext({ reducedMotion: "reduce" });
   const quiet = await reduced.newPage();
-  await quiet.goto(base, { waitUntil: "networkidle" });
+  await quiet.goto(base, { waitUntil: "domcontentloaded" });
   await quiet.waitForFunction(() => document.querySelector(".memory-card"));
   check(
     await quiet

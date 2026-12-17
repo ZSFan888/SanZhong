@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import worker from "../worker/index.js";
 import { DEFAULT_CONFIG } from "../worker/admin.js";
 import { adminStatements } from "../worker/schema.js";
+import { describeDevice } from "../shared/device.js";
 import {
   MAX_FILE_SIZE,
   PAGE_SIZE,
@@ -368,6 +369,72 @@ test("uploads belong to the uploader, only published media is public, byte range
     );
     assert.equal((await b(`/media/${media.id}`)).status, 404);
     assert.equal(f.R2.files.size, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("publishing records coarse device information from headers without exposing raw identity", async () => {
+  const f = fixture();
+  try {
+    const a = f.client("device-author");
+    const ua =
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1";
+    const entry = post({ device: { os: "forged", ip: "private" } });
+    assert.equal(
+      (
+        await a("/api/memories", {
+          method: "POST",
+          body: entry,
+          headers: { "User-Agent": ua },
+        })
+      ).status,
+      201,
+    );
+    const first = (await (await a("/api/memories")).json()).posts[0];
+    assert.deepEqual(first.device, {
+      type: "手机",
+      os: "iOS / iPadOS",
+      browser: "Safari",
+    });
+    assert.equal(JSON.stringify(first).includes(ua), false);
+    assert.equal(first.device.ip, undefined);
+    await a("/api/memories", {
+      method: "POST",
+      body: entry,
+      headers: { "User-Agent": "Windows Chrome/150" },
+    });
+    assert.deepEqual(
+      (await (await a("/api/memories")).json()).posts[0].device,
+      first.device,
+    );
+    const blank = post();
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: blank })).status,
+      201,
+    );
+    assert.equal(
+      (await (await a("/api/memories")).json()).posts.find(
+        (item) => item.id === blank.id,
+      ).device,
+      null,
+    );
+    assert.deepEqual(
+      describeDevice(
+        "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/150.0 Safari/537.36",
+      ),
+      { type: "平板", os: "Android", browser: "Chrome" },
+    );
+    assert.deepEqual(
+      describeDevice(
+        "Mozilla/5.0 (Windows NT 10.0) Chrome/150.0 Safari/537.36 Edg/150.0",
+      ),
+      { type: "电脑", os: "Windows", browser: "Edge" },
+    );
+    assert.equal(
+      describeDevice("iPhone Mobile MicroMessenger/8").browser,
+      "微信",
+    );
   } finally {
     await f.close();
   }

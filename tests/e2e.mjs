@@ -41,7 +41,7 @@ try {
     config.initialized,
     "Initialize the local site and configure test storage in /admin before running browser checks.",
   );
-  await a.goto(base, { waitUntil: "networkidle" });
+  await a.goto(base, { waitUntil: "domcontentloaded" });
   await a.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -84,7 +84,7 @@ try {
       .locator("img")
       .evaluate((image) => image.complete && image.naturalWidth > 0),
   );
-  await a.reload({ waitUntil: "networkidle" });
+  await a.reload({ waitUntil: "domcontentloaded" });
   await a.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -95,7 +95,7 @@ try {
   check((await a.locator("#nickname").inputValue()) === "接口体验同学");
   await a.keyboard.press("Escape");
   await a.locator("#composer-dialog").waitFor({ state: "hidden" });
-  await b.goto(base, { waitUntil: "networkidle" });
+  await b.goto(base, { waitUntil: "domcontentloaded" });
   await b.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -124,7 +124,7 @@ try {
       document.querySelector(".like-button").getAttribute("aria-pressed") ===
       "true",
   );
-  await b.reload({ waitUntil: "networkidle" });
+  await b.reload({ waitUntil: "domcontentloaded" });
   await b.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
@@ -163,7 +163,7 @@ try {
       Number(document.querySelector("#memory-count").textContent) === count,
     start + 2,
   );
-  await a.reload({ waitUntil: "networkidle" });
+  await a.reload({ waitUntil: "domcontentloaded" });
   await a.waitForFunction(
     () =>
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===

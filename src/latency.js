@@ -2,7 +2,7 @@
 const badge = document.createElement("div");
 badge.className = "latency-badge";
 badge.dataset.state = "checking";
-badge.title = "当前浏览器到网站服务端的 HTTP 往返延迟，每 30 秒更新";
+badge.title = "当前浏览器到网站服务端的 HTTP 往返延迟，每 0.3 秒测量一次";
 const dot = document.createElement("span");
 dot.className = "latency-dot";
 dot.setAttribute("aria-hidden", "true");
@@ -51,7 +51,11 @@ async function measure() {
   } finally {
     clearTimeout(timeout);
     controller = null;
-    if (!stopped && !document.hidden) timer = setTimeout(measure, 30000);
+    if (!stopped && !document.hidden && navigator.onLine)
+      timer = setTimeout(
+        measure,
+        Math.max(0, 300 - (performance.now() - start)),
+      );
   }
 }
 window.addEventListener("offline", () => {

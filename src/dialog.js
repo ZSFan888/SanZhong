@@ -4,6 +4,17 @@ export function createDialog(
   { canClose = () => true, closeOnSurface = false } = {},
 ) {
   let pendingClose = null;
+  function settled() {
+    if (dialog.open) return;
+    dialog.classList.remove("is-closing");
+    document.body.classList.toggle(
+      "dialog-open",
+      !!document.querySelector("dialog[open]"),
+    );
+    const closing = pendingClose;
+    pendingClose = null;
+    closing?.resolve(true);
+  }
 
   function open() {
     if (dialog.open || pendingClose) return false;
@@ -28,7 +39,10 @@ export function createDialog(
         Number.isFinite(animation.effect.getComputedTiming().endTime),
       );
     const finish = () => {
-      if (pendingClose === closing && dialog.open) dialog.close();
+      if (pendingClose === closing && dialog.open) {
+        dialog.close();
+        settled();
+      }
     };
     if (animations.length) {
       Promise.allSettled(
@@ -54,16 +68,7 @@ export function createDialog(
     )
       void close();
   });
-  dialog.addEventListener("close", () => {
-    dialog.classList.remove("is-closing");
-    document.body.classList.toggle(
-      "dialog-open",
-      !!document.querySelector("dialog[open]"),
-    );
-    const closing = pendingClose;
-    pendingClose = null;
-    closing?.resolve(true);
-  });
+  dialog.addEventListener("close", settled);
 
   return {
     open,

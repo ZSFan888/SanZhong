@@ -18,3 +18,5 @@ export const adminStatements = [
   "CREATE TABLE IF NOT EXISTS admin_sessions (\n  token_hash TEXT PRIMARY KEY,\n  expires_at INTEGER NOT NULL\n);",
   "CREATE INDEX IF NOT EXISTS admin_session_expiry ON admin_sessions(expires_at);",
 ];
+export const deviceStatement =
+  "ALTER TABLE memories ADD COLUMN device_info TEXT NOT NULL DEFAULT '';";

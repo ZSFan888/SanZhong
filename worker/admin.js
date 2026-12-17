@@ -18,7 +18,14 @@ export const DEFAULT_CONFIG = {
   uploadMiBPerDay: 2048,
   likesPerMinute: 120,
   announcement: "",
+  announcementTitle: "公告",
+  announcementEnabled: true,
   footerText: "我们各自向前，也永远是我们。",
+  icpNumber: "",
+  icpUrl: "https://beian.miit.gov.cn/",
+  policeNumber: "",
+  policeUrl: "https://beian.mps.gov.cn/",
+  policeLogoUrl: "",
   accentTheme: "ocean",
   glassOpacity: 66,
   glassBlur: 24,
@@ -174,7 +181,14 @@ export function publicConfig(config) {
     ...Object.fromEntries(
       [
         "announcement",
+        "announcementTitle",
+        "announcementEnabled",
         "footerText",
+        "icpNumber",
+        "icpUrl",
+        "policeNumber",
+        "policeUrl",
+        "policeLogoUrl",
         "accentTheme",
         "glassOpacity",
         "glassBlur",
@@ -216,7 +230,13 @@ function validateConfig(body, previous, env) {
     "webdavUrl",
     "webdavUsername",
     "announcement",
+    "announcementTitle",
     "footerText",
+    "icpNumber",
+    "icpUrl",
+    "policeNumber",
+    "policeUrl",
+    "policeLogoUrl",
     "accentTheme",
     "defaultSort",
   ]) {
@@ -248,9 +268,40 @@ function validateConfig(body, previous, env) {
     "WebDAV 配置过长。",
   );
   assert(
-    result.announcement.length <= 300 && result.footerText.length <= 200,
+    result.announcement.length <= 1000 &&
+      result.announcementTitle.length <= 40 &&
+      result.footerText.length <= 200,
     400,
-    "公告最多 300 字，页脚最多 200 字。",
+    "公告标题最多 40 字，内容最多 1000 字，页脚最多 200 字。",
+  );
+  assert(
+    result.icpNumber.length <= 100 && result.policeNumber.length <= 100,
+    400,
+    "备案号最多 100 字。",
+  );
+  for (const key of ["icpUrl", "policeUrl", "policeLogoUrl"]) {
+    if (!result[key]) continue;
+    let url;
+    try {
+      url = new URL(result[key]);
+    } catch {
+      /* Handled below. */
+    }
+    assert(
+      url &&
+        url.protocol === "https:" &&
+        !url.username &&
+        !url.password &&
+        result[key].length <= 2048,
+      400,
+      "备案跳转和图标链接需要填写有效的 HTTPS 地址。",
+    );
+  }
+  assert(!result.icpNumber || result.icpUrl, 400, "请填写 ICP 备案跳转链接。");
+  assert(
+    !result.policeNumber || result.policeUrl,
+    400,
+    "请填写公安联网备案跳转链接。",
   );
   assert(
     ["ocean", "lilac", "peach", "mint"].includes(result.accentTheme),
@@ -264,6 +315,7 @@ function validateConfig(body, previous, env) {
   );
   for (const key of [
     "animationsEnabled",
+    "announcementEnabled",
     "showDates",
     "showLikes",
     "showFooter",

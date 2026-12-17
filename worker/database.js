@@ -1,4 +1,8 @@
-import { initialStatements, adminStatements } from "./schema.js";
+import {
+  initialStatements,
+  adminStatements,
+  deviceStatement,
+} from "./schema.js";
 
 const pending = new WeakMap();
 export function ensureDatabase(db) {
@@ -16,7 +20,9 @@ async function initialize(db) {
   try {
     if (
       await db
-        .prepare("SELECT name FROM d1_migrations WHERE name='0003_admin.sql'")
+        .prepare(
+          "SELECT name FROM d1_migrations WHERE name='0004_memory_device.sql'",
+        )
         .first()
     )
       return;
@@ -45,12 +51,26 @@ async function initialize(db) {
       "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)",
     ),
   ]);
+  const memoryColumns = await db.prepare("PRAGMA table_info(memories)").all();
+  if (!memoryColumns.results.some((column) => column.name === "device_info")) {
+    try {
+      await db.prepare(deviceStatement).run();
+    } catch (error) {
+      const current = await db.prepare("PRAGMA table_info(memories)").all();
+      if (!current.results.some((column) => column.name === "device_info"))
+        throw error;
+    }
+  }
   await db.batch(
-    ["0001_initial.sql", "0002_media_storage.sql", "0003_admin.sql"].map(
-      (name) =>
-        db
-          .prepare("INSERT OR IGNORE INTO d1_migrations(name) VALUES(?)")
-          .bind(name),
+    [
+      "0001_initial.sql",
+      "0002_media_storage.sql",
+      "0003_admin.sql",
+      "0004_memory_device.sql",
+    ].map((name) =>
+      db
+        .prepare("INSERT OR IGNORE INTO d1_migrations(name) VALUES(?)")
+        .bind(name),
     ),
   );
 }

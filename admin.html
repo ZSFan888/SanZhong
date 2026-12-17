@@ -131,13 +131,6 @@
                 />
               </div>
             </div>
-            <label for="announcement">首页公告</label
-            ><textarea
-              id="announcement"
-              rows="2"
-              maxlength="300"
-              placeholder="留空不显示"
-            ></textarea>
             <label for="footer-text">页脚文案</label
             ><textarea id="footer-text" rows="2" maxlength="200"></textarea>
             <div class="toggle-grid">
@@ -151,6 +144,67 @@
               ><label><input type="checkbox" id="show-likes" />启用点赞</label
               ><label><input type="checkbox" id="show-footer" />显示页脚</label>
             </div>
+          </section>
+          <section class="panel">
+            <h2>首页公告</h2>
+            <div class="toggle-grid">
+              <label
+                ><input
+                  type="checkbox"
+                  id="announcement-enabled"
+                />显示公告</label
+              >
+            </div>
+            <label for="announcement-title">公告标题</label>
+            <input id="announcement-title" maxlength="40" />
+            <label for="announcement">公告内容</label>
+            <textarea
+              id="announcement"
+              rows="4"
+              maxlength="1000"
+              placeholder="留空不显示"
+            ></textarea>
+          </section>
+          <section class="panel">
+            <h2>页脚备案</h2>
+            <div class="field-grid">
+              <div>
+                <label for="icp-number">ICP 备案号</label
+                ><input id="icp-number" maxlength="100" />
+              </div>
+              <div>
+                <label for="icp-url">ICP 备案跳转链接</label
+                ><input
+                  type="url"
+                  id="icp-url"
+                  maxlength="2048"
+                  placeholder="https://beian.miit.gov.cn/"
+                />
+              </div>
+              <div>
+                <label for="police-number">公安联网备案号</label
+                ><input id="police-number" maxlength="100" />
+              </div>
+              <div>
+                <label for="police-url">公安联网备案跳转链接</label
+                ><input
+                  type="url"
+                  id="police-url"
+                  maxlength="2048"
+                  placeholder="https://beian.mps.gov.cn/"
+                />
+              </div>
+            </div>
+            <label for="police-logo-url">公安备案 Logo 链接</label>
+            <input
+              type="url"
+              id="police-logo-url"
+              maxlength="2048"
+              placeholder="https://…"
+            />
+            <p class="hint">
+              备案号留空不显示；链接使用 HTTPS。Logo 与备案号一起跳转。
+            </p>
           </section>
           <section class="panel">
             <h2>发布规则</h2>

@@ -55,6 +55,11 @@ hydrateIcons();
 const grid = document.querySelector("#memory-grid");
 const composer = document.querySelector("#composer-dialog");
 const lightbox = document.querySelector("#lightbox-dialog");
+const detail = document.querySelector("#detail-dialog");
+const detailWindow = createDialog(detail);
+document
+  .querySelector("#close-detail")
+  .addEventListener("click", () => void detailWindow.close());
 const form = document.querySelector("#memory-form");
 const nicknameInput = document.querySelector("#nickname");
 const textInput = document.querySelector("#memory-text");
@@ -94,6 +99,10 @@ const cardLayoutObserver = new ResizeObserver((entries) => {
   for (const { target } of entries) {
     const rows = Math.ceil((target.offsetHeight + 24) / 4);
     target.style.gridRowEnd = `span ${rows}`;
+    const text = target.querySelector(".card-text");
+    const expand = target.querySelector("[data-expand]");
+    if (text && expand && text.classList.contains("is-collapsed"))
+      expand.hidden = text.scrollHeight <= text.clientHeight + 1;
   }
 });
 function escapeHtml(value) {
@@ -118,6 +127,87 @@ function dateLabel(post) {
   }).format(post.createdAt);
 }
 
+function mediaMarkup(post, loading = true) {
+  if (!post.media.length) return "";
+  return `<div class="media-gallery ${post.media.length === 1 ? "gallery-single" : "gallery-grid"}" data-count="${post.media.length}" style="--gallery-columns:${post.media.length === 2 || post.media.length === 4 ? 2 : 3}">${post.media.map((item, i) => `<div class="card-media ${loading ? "is-loading" : ""}" role="button" tabindex="0" data-view="${post.id}" data-media-index="${i}" aria-label="查看第 ${i + 1} 个片段">${loading ? '<span class="media-loader spinner" aria-hidden="true"></span>' : ""}${item.type === "video" ? `<video src="${escapeHtml(item.url)}#t=0.1" preload="metadata" muted playsinline></video><span class="video-play">${icon("play")}</span>` : `<img src="${escapeHtml(item.url)}" alt="${escapeHtml(post.nickname)}分享的第 ${i + 1} 张照片" loading="${loading ? "lazy" : "eager"}" />`}</div>`).join("")}</div>`;
+}
+
+function openDetail(id) {
+  if (detail.open || detailWindow.closing) return;
+  const post = posts.find((item) => item.id === id);
+  if (!post) return;
+  const device = post.device;
+  document.querySelector("#detail-content").innerHTML =
+    `<div class="detail-author"><strong>${escapeHtml(post.nickname)}</strong>${siteConfig.showDates ? `<time>${escapeHtml(new Date(post.createdAt).toLocaleString("zh-CN"))}</time>` : ""}</div>${post.text ? `<p class="detail-text">${escapeHtml(post.text)}</p>` : ""}${mediaMarkup(post, false)}<dl class="device-info"><div><dt>设备</dt><dd>${escapeHtml(device?.type || "未记录")}</dd></div><div><dt>系统</dt><dd>${escapeHtml(device?.os || "未记录")}</dd></div><div><dt>浏览器</dt><dd>${escapeHtml(device?.browser || "未记录")}</dd></div></dl>`;
+  detailWindow.open();
+}
+detail.addEventListener("close", () => {
+  if (!detail.open) document.querySelector("#detail-content").replaceChildren();
+});
+detail.addEventListener("click", (event) => {
+  const media = event.target.closest("[data-view]");
+  if (media) openLightbox(media.dataset.view, Number(media.dataset.mediaIndex));
+});
+detail.addEventListener("keydown", (event) => {
+  if (
+    (event.key === "Enter" || event.key === " ") &&
+    event.target.matches("[data-view]")
+  ) {
+    event.preventDefault();
+    openLightbox(
+      event.target.dataset.view,
+      Number(event.target.dataset.mediaIndex),
+    );
+  }
+});
+
+function httpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url.href
+      : "";
+  } catch {
+    return "";
+  }
+}
+function renderRecords(config) {
+  const root = document.querySelector("#footer-records");
+  root.replaceChildren();
+  for (const [number, href, police, logo] of [
+    [config.icpNumber, config.icpUrl, false],
+    [config.policeNumber, config.policeUrl, true, config.policeLogoUrl],
+  ]) {
+    if (!number || !httpsUrl(href)) continue;
+    const link = document.createElement("a");
+    link.href = httpsUrl(href);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    if (police) {
+      const mark = document.createElement("span");
+      mark.className = "record-mark";
+      mark.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>';
+      link.append(mark);
+      if (httpsUrl(logo)) {
+        const image = document.createElement("img");
+        image.src = httpsUrl(logo);
+        image.alt = "公安备案";
+        image.referrerPolicy = "no-referrer";
+        image.loading = "lazy";
+        image.addEventListener("load", () => {
+          mark.hidden = true;
+        });
+        image.addEventListener("error", () => image.remove());
+        link.append(image);
+      }
+    }
+    link.append(document.createTextNode(number));
+    root.append(link);
+  }
+  root.hidden = !root.childElementCount;
+}
+
 function renderCards() {
   cardLayoutObserver.disconnect();
   document.querySelector("#memory-count").textContent = totalCount;
@@ -130,16 +220,7 @@ function renderCards() {
       const liked = post.liked;
       const name = escapeHtml(post.nickname);
       const textOnly = !post.media.length;
-      const mediaItems = post.media
-        .map(
-          (item, mediaIndex) =>
-            `<div class="card-media is-loading" role="button" tabindex="0" data-view="${post.id}" data-media-index="${mediaIndex}" aria-label="查看${name}的第 ${mediaIndex + 1} 个片段"><span class="media-loader spinner" aria-hidden="true"></span>${item.type === "video" ? `<video src="${escapeHtml(item.url)}#t=0.1" preload="metadata" muted playsinline aria-label="${name}的视频"></video><span class="video-play">${icon("play")}</span><span class="media-kind">${icon("video")} 视频</span>` : `<img src="${escapeHtml(item.url)}" alt="${name}分享的第 ${mediaIndex + 1} 张照片" loading="lazy" />`}</div>`,
-        )
-        .join("");
-      const mediaMarkup = post.media.length
-        ? `<div class="media-gallery ${post.media.length === 1 ? "gallery-single" : "gallery-grid"}" data-count="${post.media.length}" style="--gallery-columns:${post.media.length === 2 || post.media.length === 4 ? 2 : 3}">${mediaItems}</div>`
-        : "";
-      return `<article class="memory-card ${textOnly ? "text-card" : ""}" style="animation-delay:${Math.min(index * 45, 270)}ms">${mediaMarkup}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong>${siteConfig.showDates ? `<time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time>` : ""}</div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text">${escapeHtml(post.text)}</p>` : ""}<div class="card-footer"><span class="card-tag">${post.media.length ? `${post.media.length} 个回忆片段` : "留在这里的话"}</span>${siteConfig.showLikes ? `<button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button>` : ""}</div></div></article>`;
+      return `<article class="memory-card ${textOnly ? "text-card" : ""}" data-post-id="${post.id}" tabindex="0" aria-label="查看${name}的回忆详情" style="animation-delay:${Math.min(index * 45, 270)}ms">${mediaMarkup(post)}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong>${siteConfig.showDates ? `<time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time>` : ""}</div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text is-collapsed" id="text-${post.id}">${escapeHtml(post.text)}</p><button class="expand-text" data-expand aria-expanded="false" aria-controls="text-${post.id}" hidden>展开</button>` : ""}<div class="card-footer"><button class="card-tag detail-link" data-detail="${post.id}">详情${post.media.length ? ` · ${post.media.length} 个片段` : ""}</button>${siteConfig.showLikes ? `<button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button>` : ""}</div></div></article>`;
     })
     .join("");
   grid
@@ -204,7 +285,8 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 lightbox.addEventListener("close", () => {
-  document.querySelector("#lightbox-content").replaceChildren();
+  if (!lightbox.open)
+    document.querySelector("#lightbox-content").replaceChildren();
 });
 
 nicknameInput.addEventListener("input", () => {
@@ -428,6 +510,14 @@ grid.addEventListener("click", async (event) => {
     openComposer();
     return;
   }
+  const expand = event.target.closest("[data-expand]");
+  if (expand) {
+    const text = expand.previousElementSibling;
+    const collapsed = text.classList.toggle("is-collapsed");
+    expand.textContent = collapsed ? "展开" : "收起";
+    expand.setAttribute("aria-expanded", String(!collapsed));
+    return;
+  }
   const likeButton = event.target.closest("[data-like]");
   if (likeButton) {
     const post = posts.find((item) => item.id === likeButton.dataset.like);
@@ -473,9 +563,21 @@ grid.addEventListener("click", async (event) => {
       if (content.tagName === "IMG") content.src = content.src;
       else content.load();
     } else openLightbox(media.dataset.view, Number(media.dataset.mediaIndex));
+    return;
   }
+  const card = event.target.closest("[data-post-id]");
+  if (card && !window.getSelection()?.toString())
+    openDetail(card.dataset.postId);
 });
 grid.addEventListener("keydown", (event) => {
+  if (
+    (event.key === "Enter" || event.key === " ") &&
+    event.target.matches("[data-post-id]")
+  ) {
+    event.preventDefault();
+    openDetail(event.target.dataset.postId);
+    return;
+  }
   if (
     (event.key === "Enter" || event.key === " ") &&
     event.target.matches("[data-view]")
@@ -666,8 +768,13 @@ try {
     document.querySelector(".footer-brand").textContent = config.siteTitle;
     document.querySelector("#footer-text").textContent = config.footerText;
     document.querySelector(".site-footer").hidden = !config.showFooter;
-    document.querySelector("#announcement").textContent = config.announcement;
-    document.querySelector("#announcement").hidden = !config.announcement;
+    document.querySelector("#announcement-title").textContent =
+      config.announcementTitle || "公告";
+    document.querySelector("#announcement-content").textContent =
+      config.announcement || "";
+    document.querySelector("#announcement").hidden =
+      config.announcementEnabled === false || !config.announcement;
+    renderRecords(config);
     document
       .querySelectorAll("[data-open-composer]")
       .forEach((button) => (button.hidden = !config.publishingEnabled));

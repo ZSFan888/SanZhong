@@ -5,7 +5,9 @@ const $ = (selector) => document.querySelector(selector);
 let deleteTarget = null;
 const deleteWindow = createDialog($("#delete-dialog"));
 $("#cancel-delete").addEventListener("click", () => void deleteWindow.close());
-$("#delete-dialog").addEventListener("close", () => (deleteTarget = null));
+$("#delete-dialog").addEventListener("close", () => {
+  if (!$("#delete-dialog").open) deleteTarget = null;
+});
 $("#confirm-delete").addEventListener("click", async () => {
   if (!deleteTarget || deleteWindow.closing) return;
   const { post, row, remove } = deleteTarget;
@@ -31,7 +33,14 @@ const fieldMap = {
   uploadMiBPerDay: "daily-limit",
   likesPerMinute: "likes-limit",
   announcement: "announcement",
+  announcementTitle: "announcement-title",
+  announcementEnabled: "announcement-enabled",
   footerText: "footer-text",
+  icpNumber: "icp-number",
+  icpUrl: "icp-url",
+  policeNumber: "police-number",
+  policeUrl: "police-url",
+  policeLogoUrl: "police-logo-url",
   accentTheme: "accent-theme",
   defaultSort: "default-sort",
   glassOpacity: "glass-opacity",
@@ -63,6 +72,7 @@ const numbers = new Set([
   "maxTextLength",
 ]);
 const switches = new Set([
+  "announcementEnabled",
   "animationsEnabled",
   "showDates",
   "showLikes",
@@ -113,7 +123,7 @@ function populate(value) {
   settings = value;
   for (const [key, id] of Object.entries(fieldMap)) {
     if (switches.has(key)) $("#" + id).checked = value[key];
-    else $("#" + id).value = key === "webdavPassword" ? "" : value[key];
+    else $("#" + id).value = key === "webdavPassword" ? "" : (value[key] ?? "");
   }
   applyAppearance(value);
   $("#webdav-password").placeholder = value.webdavPasswordSet
@@ -226,6 +236,10 @@ function renderPost(post) {
   author.textContent = post.nickname;
   date.textContent = new Date(post.createdAt).toLocaleString("zh-CN");
   text.textContent = post.text;
+  const device = document.createElement("small");
+  device.textContent = post.device
+    ? `${post.device.type} · ${post.device.os} · ${post.device.browser}`
+    : "设备信息未记录";
   for (const file of post.media) {
     const link = document.createElement("a");
     link.href = file.url;
@@ -234,7 +248,7 @@ function renderPost(post) {
     link.textContent = file.type === "image" ? "查看图片" : "查看视频";
     media.append(link);
   }
-  content.append(author, date, text, media);
+  content.append(author, date, device, text, media);
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "delete-post";

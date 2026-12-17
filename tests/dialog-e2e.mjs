@@ -103,6 +103,19 @@ try {
           "dialog-closing",
           () => {
             result.modal = d.open && d.matches(":modal");
+            // Sample the actual midpoint deterministically even when headless frames are throttled.
+            queueMicrotask(() => {
+              const animation = d
+                .getAnimations()
+                .find((a) => a.animationName?.endsWith("-out"));
+              if (!animation) return;
+              animation.pause();
+              animation.currentTime =
+                animation.effect.getComputedTiming().duration / 2;
+              const opacity = Number(getComputedStyle(d).opacity);
+              result.faded = opacity > 0.05 && opacity < 0.95;
+              animation.play();
+            });
             function sample() {
               if (!d.open) return;
               const opacity = Number(getComputedStyle(d).opacity);

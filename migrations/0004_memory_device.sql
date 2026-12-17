@@ -1,0 +1,1 @@
+ALTER TABLE memories ADD COLUMN device_info TEXT NOT NULL DEFAULT '';

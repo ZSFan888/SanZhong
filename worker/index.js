@@ -5,6 +5,7 @@ import {
 } from "../shared/limits.js";
 import { createStorage, storageProvider } from "./storage.js";
 import { ensureDatabase } from "./database.js";
+import { describeDevice } from "../shared/device.js";
 import {
   adminRoute,
   readSettings,
@@ -310,7 +311,7 @@ async function publish(request, env) {
     ? ` AND (SELECT COUNT(*) FROM media WHERE id IN (${ids.map(() => "?").join(",")}) AND owner_id = ? AND post_id IS NULL) = ?`
     : "";
   const insert = env.DB.prepare(
-    `INSERT INTO memories(id,owner_id,nickname,text,color,created_at,has_image,has_video) SELECT ?,?,?,?,?,?,?,? WHERE 1=1${conditions}`,
+    `INSERT INTO memories(id,owner_id,nickname,text,color,created_at,has_image,has_video,device_info) SELECT ?,?,?,?,?,?,?,?,? WHERE 1=1${conditions}`,
   ).bind(
     body.id,
     owner,
@@ -320,6 +321,7 @@ async function publish(request, env) {
     Date.now(),
     Number(uploaded.some((item) => MEDIA_TYPES[item.mime] === "image")),
     Number(uploaded.some((item) => MEDIA_TYPES[item.mime] === "video")),
+    JSON.stringify(describeDevice(request.headers.get("User-Agent") || "")),
     ...(ids.length ? [...ids, owner, ids.length] : []),
   );
   const statements = [
@@ -384,7 +386,7 @@ async function list(request, env, url) {
   const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
   const [query, total] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT id,nickname,text,color,created_at,likes,EXISTS(SELECT 1 FROM likes WHERE post_id = memories.id AND session_id = ?) AS liked FROM memories${where} ORDER BY ${score} ${order},id ${order} LIMIT ?`,
+      `SELECT id,nickname,text,color,created_at,likes,device_info,EXISTS(SELECT 1 FROM likes WHERE post_id = memories.id AND session_id = ?) AS liked FROM memories${where} ORDER BY ${score} ${order},id ${order} LIMIT ?`,
     ).bind(owner, ...args, pageSize + 1),
     env.DB.prepare("SELECT COUNT(*) AS count FROM memories"),
   ]);
@@ -407,6 +409,7 @@ async function list(request, env, url) {
     createdAt: row.created_at,
     likes: row.likes,
     liked: !!row.liked,
+    device: row.device_info ? JSON.parse(row.device_info) : null,
     media: media
       .filter((item) => item.post_id === row.id)
       .map((item) => ({

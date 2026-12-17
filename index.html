@@ -44,7 +44,18 @@
             ><span id="memory-count">0</span> 段回忆</span
           >
         </div>
-        <div id="announcement" class="announcement" hidden></div>
+        <aside
+          id="announcement"
+          class="announcement"
+          aria-labelledby="announcement-title"
+          hidden
+        >
+          <span class="announcement-icon" data-icon="info"></span>
+          <div>
+            <strong id="announcement-title">公告</strong>
+            <p id="announcement-content"></p>
+          </div>
+        </aside>
         <div class="feed-error" id="feed-error" role="alert" hidden>
           <p id="feed-error-text"></p>
           <button id="retry-load" class="button button-primary">
@@ -64,7 +75,10 @@
     </main>
     <footer class="site-footer page-width">
       <a class="footer-brand" href="#">那年 · 我们</a>
-      <p id="footer-text">我们各自向前，也永远是我们。</p>
+      <div class="footer-copy">
+        <p id="footer-text">我们各自向前，也永远是我们。</p>
+        <div id="footer-records" class="footer-records" hidden></div>
+      </div>
       <span class="footer-symbol" aria-hidden="true">✧</span>
     </footer>
 
@@ -158,6 +172,25 @@
       </form>
     </dialog>
 
+    <dialog
+      class="detail-dialog composer-dialog"
+      id="detail-dialog"
+      aria-labelledby="detail-title"
+    >
+      <div class="detail-inner">
+        <div class="dialog-heading">
+          <h2 id="detail-title">回忆详情</h2>
+          <button
+            class="icon-button"
+            id="close-detail"
+            type="button"
+            aria-label="关闭详情"
+            data-icon="x"
+          ></button>
+        </div>
+        <div id="detail-content"></div>
+      </div>
+    </dialog>
     <dialog
       class="lightbox-dialog"
       id="lightbox-dialog"

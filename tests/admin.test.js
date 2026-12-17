@@ -98,7 +98,7 @@ test("first homepage visit creates empty database automatically and setup is sin
     assert.equal(
       f.sqlite.prepare("SELECT COUNT(*) AS count FROM d1_migrations").get()
         .count,
-      3,
+      4,
     );
     assert.equal(
       (await a("/api/setup", "POST", { password: "short" })).status,
@@ -356,6 +356,130 @@ test("login, password rotation, logout and unauthorized deletion", async () => {
         .status,
       200,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test("announcement and footer records persist with safe public links", async () => {
+  const f = fixture();
+  try {
+    const admin = f.client(),
+      guest = f.client("visitor");
+    await admin("/api/setup", "POST", { password });
+    const config = {
+      storageProvider: "r2",
+      announcementEnabled: false,
+      announcementTitle: "同学们",
+      announcement: "假期见！\n".repeat(60),
+      icpNumber: "测试ICP备123号",
+      icpUrl: "https://beian.miit.gov.cn/",
+      policeNumber: "测试公网安备456号",
+      policeUrl: "https://beian.mps.gov.cn/#/query/webSearch",
+      policeLogoUrl: "https://images.example/beian.png",
+    };
+    assert.equal(
+      (await admin("/api/admin/settings", "PUT", config)).status,
+      200,
+    );
+    const shown = await (await guest("/api/config")).json();
+    for (const [key, value] of Object.entries(config))
+      if (key !== "storageProvider")
+        assert.equal(shown[key], value.trim?.() ?? value);
+    assert.equal(
+      (await admin("/api/admin/settings", "PUT", { announcementEnabled: true }))
+        .status,
+      200,
+    );
+    const next = await (await guest("/api/config")).json();
+    assert.equal(next.announcementEnabled, true);
+    assert.equal(next.announcement, config.announcement.trim());
+    for (const invalid of [
+      { icpUrl: "javascript:alert(1)" },
+      { policeUrl: "https://user:password@example.com/" },
+      { policeLogoUrl: "http://example.com/logo.png" },
+      { policeLogoUrl: "data:image/svg+xml,<svg/>" },
+      { icpUrl: "" },
+      { policeUrl: "" },
+      { announcementEnabled: "yes" },
+      { announcementTitle: "x".repeat(41) },
+      { announcement: "x".repeat(1001) },
+    ])
+      assert.equal(
+        (await admin("/api/admin/settings", "PUT", invalid)).status,
+        400,
+      );
+    assert.equal(
+      (await guest("/api/admin/settings", "PUT", config)).status,
+      401,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("upgrading the previous initialized database preserves posts, settings and missing device history", async () => {
+  const f = fixture();
+  try {
+    f.sqlite.exec(
+      await fs.readFile(
+        new URL("../migrations/0001_initial.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    f.sqlite.exec(
+      await fs.readFile(
+        new URL("../migrations/0002_media_storage.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    f.sqlite.exec(
+      await fs.readFile(
+        new URL("../migrations/0003_admin.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    f.sqlite.exec(
+      "CREATE TABLE d1_migrations(name TEXT UNIQUE); INSERT INTO d1_migrations VALUES('0003_admin.sql');",
+    );
+    const id = crypto.randomUUID();
+    f.sqlite
+      .prepare(
+        "INSERT INTO memories(id,owner_id,nickname,text,color,created_at) VALUES(?,?,?,?,?,?)",
+      )
+      .run(id, "old", "老同学", "原有留言", "blue", 1);
+    f.sqlite
+      .prepare("INSERT INTO app_settings VALUES(1,?,?,?,?)")
+      .run(
+        "hash",
+        "salt",
+        JSON.stringify({ siteTitle: "原网站", announcement: "原有公告" }),
+        1,
+      );
+    const guest = f.client("guest");
+    const response = await guest("/api/memories");
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.posts[0].id, id);
+    assert.equal(data.posts[0].text, "原有留言");
+    assert.equal(data.posts[0].device, null);
+    const config = await (await guest("/api/config")).json();
+    assert.equal(config.siteTitle, "原网站");
+    assert.equal(config.announcement, "原有公告");
+    assert.equal(config.announcementEnabled, true);
+    assert.equal(
+      f.sqlite.prepare("SELECT device_info FROM memories").get().device_info,
+      "",
+    );
+    assert.equal(
+      f.sqlite
+        .prepare(
+          "SELECT COUNT(*) AS count FROM d1_migrations WHERE name='0004_memory_device.sql'",
+        )
+        .get().count,
+      1,
+    );
+    await ensureDatabase(f.DB);
   } finally {
     f.close();
   }

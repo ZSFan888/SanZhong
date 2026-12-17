@@ -18,7 +18,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(base, { waitUntil: "networkidle" });
+  await page.goto(base, { waitUntil: "domcontentloaded" });
   await page.waitForURL(/\/admin(?:\.html)?$/);
   await page.locator("#auth-panel").waitFor({ state: "visible" });
   assert.equal(await page.locator("#auth-title").textContent(), "初始化网站");
@@ -38,7 +38,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#toast").textContent.includes("已保存"),
   );
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("#dashboard").waitFor({ state: "visible" });
   assert.equal(await page.locator("#site-title").inputValue(), "我们的纪念册");
   await page.screenshot({ path: "preview-admin-desktop.png", fullPage: true });
@@ -54,7 +54,7 @@ try {
     reducedMotion: "reduce",
   });
   const wall = await visitor.newPage();
-  await wall.goto(base, { waitUntil: "networkidle" });
+  await wall.goto(base, { waitUntil: "domcontentloaded" });
   await wall.waitForFunction(
     () =>
       document.querySelector("#memory-grid")?.getAttribute("aria-busy") ===
