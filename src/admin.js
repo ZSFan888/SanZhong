@@ -13,17 +13,9 @@ $("#confirm-delete").addEventListener("click", async () => {
   const { post, row, remove } = deleteTarget;
   await deleteWindow.close();
   action(remove, async () => {
-    const result = await requestJson(`/api/admin/memories/${post.id}`, {
+    await requestJson(`/api/admin/memories/${post.id}`, {
       method: "DELETE",
     });
-    if (result.attachments) {
-      for (const attachment of result.attachments)
-        await requestJson(
-          `/api/admin/memories/${post.id}?attachment=${attachment}`,
-          { method: "DELETE" },
-        );
-      await requestJson(`/api/admin/memories/${post.id}`, { method: "DELETE" });
-    }
     row.remove();
     navigator.serviceWorker?.controller?.postMessage({
       type: "remove-media",
@@ -152,11 +144,6 @@ function populate(value) {
         : (value[key] ?? "");
   }
   applyAppearance(value);
-  const r2Option = document.querySelector(
-    '#storage-provider option[value="r2"]',
-  );
-  r2Option.hidden = value.platform === "esa";
-  r2Option.disabled = value.platform === "esa";
   $("#webdav-password").placeholder = value.webdavPasswordSet
     ? "已保存，留空不修改"
     : "未设置";
@@ -223,15 +210,11 @@ $("#test-storage").addEventListener("click", () =>
   action($("#test-storage"), async () => {
     $("#storage-result").textContent = "正在测试…";
     try {
-      const testId = crypto.randomUUID();
-      for (const stage of settings.platform === "esa"
-        ? ["write", "read", "delete"]
-        : [undefined])
-        await requestJson("/api/admin/storage-test", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...config(), testId, stage }),
-        });
+      await requestJson("/api/admin/storage-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config()),
+      });
       $("#storage-result").textContent = "读写与删除正常";
     } catch (error) {
       $("#storage-result").textContent = "测试失败";

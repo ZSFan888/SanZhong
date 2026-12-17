@@ -227,12 +227,11 @@ async function upload(request, env, ctx, url) {
     await storage.delete(key).catch(() => {});
     throw error;
   }
-  if (!env.DEFER_CLEANUP)
-    ctx.waitUntil(
-      cleanup(env).catch((error) =>
-        console.error("Cleanup failed", error.message),
-      ),
-    );
+  ctx.waitUntil(
+    cleanup(env).catch((error) =>
+      console.error("Cleanup failed", error.message),
+    ),
+  );
   return json(
     { id, type: MEDIA_TYPES[mime], name, size: bytes.length },
     201,
@@ -561,20 +560,6 @@ async function deleteMemory(request, env, id) {
   )
     .bind(id)
     .all();
-  if (env.PLATFORM === "esa") {
-    const attachment = new URL(request.url).searchParams.get("attachment");
-    if (attachment) {
-      const file = files.results.find((f) => f.id === attachment);
-      assert(file, 404, "附件不存在。");
-      await createStorage(env, file.storage).delete(`uploads/${file.id}`);
-      await env.DB.prepare("DELETE FROM media WHERE id = ? AND post_id = ?")
-        .bind(file.id, id)
-        .run();
-      return json({ attachmentDeleted: true });
-    }
-    if (files.results.length > 2)
-      return json({ attachments: files.results.map((file) => file.id) });
-  }
   for (const file of files.results)
     await createStorage(env, file.storage).delete(`uploads/${file.id}`);
   await env.DB.prepare("DELETE FROM memories WHERE id = ?").bind(id).run();

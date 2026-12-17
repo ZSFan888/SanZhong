@@ -1,6 +1,6 @@
 # 使用 WebDAV 存储（无需 R2）
 
-选择 WebDAV 后，图片和视频保存在你的 WebDAV 服务。Cloudflare 部署将留言和配置保存在 D1；[ESA 独立部署](esa-pages.md)使用阿里云 Tablestore，ESA 直接连接 WebDAV，不经过 Cloudflare。用户无需配置 WebDAV 或登录，网页也不会获得 WebDAV 凭据。
+选择 WebDAV 后，图片和视频保存在你的 WebDAV 服务，留言和配置保存在 Cloudflare D1。网站运行在 Cloudflare Pages，用户无需配置 WebDAV 或登录，网页也不会获得 WebDAV 凭据。
 
 ## 1. 准备 WebDAV 目录
 

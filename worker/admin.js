@@ -170,9 +170,7 @@ export async function readSettings(env) {
 export function legacyConfig(env) {
   return {
     ...DEFAULT_CONFIG,
-    storageProvider:
-      env.STORAGE_PROVIDER ||
-      (env.R2 ? "r2" : env.PLATFORM === "esa" ? "oss" : "webdav"),
+    storageProvider: env.STORAGE_PROVIDER || (env.R2 ? "r2" : "webdav"),
     webdavUrl: env.WEBDAV_URL || "",
     webdavUsername: env.WEBDAV_USERNAME || "",
     webdavPassword: env.WEBDAV_PASSWORD || "",
@@ -223,7 +221,6 @@ function editable(config, env) {
     webdavPasswordSet: !!webdavPassword,
     ossAccessKeySecretSet: !!ossAccessKeySecret,
     r2Available: !!env.R2,
-    platform: env.PLATFORM || "cloudflare",
   };
 }
 function validateConfig(body, previous, env) {
@@ -482,29 +479,6 @@ export async function adminRoute(request, env, url, readJson) {
     const body = await readJson(request);
     const config = validateConfig(body, JSON.parse(settings.config), env);
     const storage = createStorage(runtimeEnv(env, config));
-    if (env.PLATFORM === "esa") {
-      assert(
-        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
-          body.testId || "",
-        ) && ["write", "read", "delete"].includes(body.stage),
-        400,
-        "存储测试参数不正确。",
-      );
-      const key = `uploads/${body.testId}`,
-        bytes = encoder.encode("SanZhong storage check");
-      if (body.stage === "write") await storage.put(key, bytes, "text/plain");
-      if (body.stage === "read") {
-        const file = await storage.get(key);
-        assert(
-          file &&
-            (await new Response(file.body).text()) === "SanZhong storage check",
-          502,
-          "存储测试内容不一致。",
-        );
-      }
-      if (body.stage === "delete") await storage.delete(key);
-      return json({ ok: true });
-    }
     const key = `uploads/${crypto.randomUUID()}`,
       bytes = encoder.encode("SanZhong storage check");
     let uploaded = false;

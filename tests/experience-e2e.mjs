@@ -3,22 +3,26 @@ import fs from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve, extname } from "node:path";
 import { chromium } from "playwright";
-import { createApplication } from "../esa/runtime.js";
+import worker from "../worker/index.js";
+import { createTestDatabase } from "./helpers/sqlite.js";
 
-let snapshot = null;
-const store = {
-  async ensure() {},
-  async read() {
-    return structuredClone(snapshot);
-  },
-  async compareAndSwap(previous, data) {
-    if ((snapshot?.revision ?? null) !== previous) return false;
-    snapshot = { revision: crypto.randomUUID(), data: structuredClone(data) };
-    return true;
+const DB = createTestDatabase();
+const backgroundTasks = new Set();
+const app = {
+  fetch(request) {
+    return worker.fetch(
+      request,
+      { DB },
+      {
+        waitUntil(task) {
+          backgroundTasks.add(task);
+          task.finally(() => backgroundTasks.delete(task));
+        },
+      },
+    );
   },
 };
-const app = createApplication({}, store);
-const root = resolve("dist-esa");
+const root = resolve("dist");
 const photo = await fs.readFile(
   new URL("./fixtures/classroom.jpg", import.meta.url),
 );
@@ -269,5 +273,7 @@ try {
   await browser.close();
   server.closeAllConnections();
   await new Promise((done) => server.close(done));
+  await Promise.allSettled(backgroundTasks);
+  DB.close();
   globalThis.fetch = originalFetch;
 }

@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node scripts/build-worker.mjs",
-    "build:esa": "node scripts/build-esa.mjs",
     "dev:api": "wrangler pages dev dist --port 8788 --d1 DB=00000000-0000-0000-0000-000000000000 --r2 R2 --compatibility-date 2026-12-17",
     "deploy": "npm run build && wrangler pages deploy dist --project-name sanzhong",
     "test": "node --test tests/*.test.js",
@@ -28,8 +27,5 @@
     "prettier": "^3.7.4",
     "vite": "^7.3.0",
     "wrangler": "^4.175.0"
-  },
-  "dependencies": {
-    "@noble/hashes": "^1.8.0"
   }
 }

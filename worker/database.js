@@ -7,7 +7,6 @@ import {
 
 const pending = new WeakMap();
 export function ensureDatabase(db) {
-  if (db.nativeState) return Promise.resolve();
   if (!pending.has(db)) {
     const task = initialize(db).catch((error) => {
       pending.delete(db);

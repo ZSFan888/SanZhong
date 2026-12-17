@@ -1,4 +1,4 @@
-import { createOss } from "../esa/oss.js";
+import { createOss } from "./oss.js";
 
 export class StorageError extends Error {
   constructor(status, message) {
@@ -17,7 +17,7 @@ export function storageProvider(env) {
 export function createStorage(
   env,
   provider = storageProvider(env),
-  fetcher = env.STORAGE_FETCH || fetch,
+  fetcher = fetch,
 ) {
   if (provider === "oss") {
     const config = env.SITE_CONFIG || {};
