@@ -49,7 +49,8 @@ try {
   );
   check((await a.locator(".hero,.site-header").count()) === 0);
   check(await a.locator(".desktop-publish").isVisible());
-  const start = Number(await a.locator("#memory-count").textContent());
+  const start = (await (await a.request.get(base + "/api/memories")).json())
+    .total;
   await a.locator(".desktop-publish").click();
   await a.locator("#nickname").fill("接口体验同学");
   await a.locator("#submit-memory").click();
@@ -64,9 +65,9 @@ try {
     .locator("#composer-dialog")
     .waitFor({ state: "hidden", timeout: 30000 });
   await a.waitForFunction(
-    (count) =>
-      Number(document.querySelector("#memory-count").textContent) === count,
-    start + 1,
+    () =>
+      document.querySelector(".card-text")?.textContent ===
+      "我们的故事 <img src=x onerror=alert(1)>",
   );
   const card = a.locator(".memory-card").first();
   check((await card.locator(".card-text").textContent()).includes("<img"));
@@ -90,7 +91,10 @@ try {
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
       "false",
   );
-  check(Number(await a.locator("#memory-count").textContent()) === start + 1);
+  check(
+    (await (await a.request.get(base + "/api/memories")).json()).total ===
+      start + 1,
+  );
   await a.locator(".desktop-publish").click();
   check((await a.locator("#nickname").inputValue()) === "接口体验同学");
   await a.keyboard.press("Escape");
@@ -101,7 +105,10 @@ try {
       document.querySelector("#memory-grid").getAttribute("aria-busy") ===
       "false",
   );
-  check(Number(await b.locator("#memory-count").textContent()) === start + 1);
+  check(
+    (await (await b.request.get(base + "/api/memories")).json()).total ===
+      start + 1,
+  );
   check(
     (await b
       .locator(".memory-card")
@@ -159,9 +166,8 @@ try {
   await b.locator("#submit-memory").click();
   await b.locator("#composer-dialog").waitFor({ state: "hidden" });
   await b.waitForFunction(
-    (count) =>
-      Number(document.querySelector("#memory-count").textContent) === count,
-    start + 2,
+    () =>
+      document.querySelector(".card-text")?.textContent === "以后也要常联系！",
   );
   await a.reload({ waitUntil: "domcontentloaded" });
   await a.waitForFunction(

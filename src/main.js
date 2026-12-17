@@ -71,7 +71,6 @@ const uploadProgress = createUploadProgress(
 );
 let posts = [];
 let nextCursor = null;
-let totalCount = 0;
 let loading = false;
 let loadVersion = 0;
 let submitting = false;
@@ -210,7 +209,6 @@ function renderRecords(config) {
 
 function renderCards() {
   cardLayoutObserver.disconnect();
-  document.querySelector("#memory-count").textContent = totalCount;
   if (!posts.length) {
     grid.innerHTML = `<div class="empty-state"><span class="empty-flower">✧</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p>${siteConfig.publishingEnabled ? '<button class="button button-primary" data-empty-publish>发布</button>' : ""}</div>`;
     return;
@@ -488,7 +486,6 @@ async function loadPosts(append = false) {
       ? [...posts, ...result.posts.filter((post) => !known.has(post.id))]
       : result.posts;
     nextCursor = result.nextCursor;
-    totalCount = result.total;
     renderCards();
     more.hidden = !nextCursor;
   } catch (error) {

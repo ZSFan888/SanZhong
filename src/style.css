@@ -210,22 +210,6 @@ h2 {
   margin: 0;
   line-height: 1.8;
 }
-.memory-total {
-  white-space: nowrap;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  background: #ffffff58;
-  padding: 8px 13px;
-  border-radius: 30px;
-  border: 1px solid #fff9;
-  color: #909bb1;
-  font-size: 10px;
-}
-.memory-total > span {
-  color: var(--accent);
-  font-weight: 600;
-}
 .button {
   display: inline-flex;
   align-items: center;
@@ -1490,10 +1474,6 @@ body.dialog-open {
   .wall-meta > p {
     max-width: 230px;
     line-height: 1.9;
-  }
-  .memory-total {
-    font-size: 9px;
-    padding: 5px 9px;
   }
   .memory-grid {
     grid-template-columns: repeat(var(--mobile-columns), minmax(0, 1fr));
