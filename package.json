@@ -27,5 +27,8 @@
     "prettier": "^3.7.4",
     "vite": "^7.3.0",
     "wrangler": "^4.175.0"
+  },
+  "dependencies": {
+    "@noble/hashes": "^1.8.0"
   }
 }

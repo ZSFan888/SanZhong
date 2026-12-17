@@ -1,161 +1,144 @@
-# 部署到阿里云 ESA Pages
+# 完全在阿里云部署：ESA Pages + 表格存储 + OSS
 
-本仓库已提供 ESA 专用构建命令、函数入口和 `esa.jsonc`，可以从 GitHub 导入部署。页面、CSS 和 JavaScript 由 ESA Pages 提供；`/api/*`、`/media/*` 通过 ESA 同域函数访问原 Cloudflare Pages 后端。原 D1 数据库、R2 / WebDAV、投稿和后台设置继续使用。
+当前 ESA 构建已包含完整后端。页面、后台、发布和媒体接口由 ESA Functions and Pages 执行，留言和站点配置保存在阿里云表格存储 Tablestore，文件可使用阿里云 OSS 或已有 WebDAV。**不需要 Cloudflare Pages、D1、R2 或原来的回源网址。**
 
-**这是一套“ESA 页面 + Cloudflare 后端”的部署方式。**本项目的数据库接口依赖 Cloudflare D1，不能在 ESA 中创建一个叫 `DB` 的普通文本变量来替代；只部署静态 `dist` 也不能完成上传、后台登录和共享留言。若以后要完全停用 Cloudflare，需要另行适配数据库和后端。
+ESA 自身的静态资源目录用于发布代码，不用于保存访客上传的文件；持久化数据库和附件需要对应的存储服务。若希望所有服务都在阿里云，选择 Tablestore + OSS；选择 WebDAV 时，附件位于你自己的 WebDAV 服务。
 
-国内访客读取页面和静态资源可走 ESA 节点，但接口、上传和图片视频仍需要 ESA 回源 Cloudflare，实际速度取决于这段网络以及文件存储；不保证所有操作都更快。右上角的延迟在 ESA 上测量的是浏览器到 ESA 的 HTTP 往返，**不包含 Cloudflare / WebDAV 回源耗时**。
+## 1. 创建 Tablestore 实例
 
-## 1. 保留可用的 Cloudflare 后端
+1. 在阿里云控制台打开“表格存储 Tablestore”，创建支持宽表模型的实例，例如 sanzhong-db。普通容量型或高性能实例以账号可用选项为准。
+2. 在实例的网络管理中启用公网访问。ESA 边缘函数需要访问该实例的公网 HTTPS Endpoint；不能填写只在 VPC 内可达的地址。
+3. 记录实例名称和公网 Endpoint，例如 https://你的实例.cn-hangzhou.ots.aliyuncs.com。使用控制台显示的实际地址。
+4. 创建专用 RAM 用户或访问凭据，只授权目标实例及网站数据表需要的 CreateTable、GetRow、PutRow 操作。不要使用主账号 AccessKey。
+5. 表名默认 sanzhong，不需要手动建表。首次请求发现表不存在时会自动创建，主键 id 为 STRING，数据表永久保留、版本数为 1。
 
-先按 [README 的 Cloudflare Pages 教程](../README.md#部署到-cloudflare-pages全程网页操作) 完成原站部署：
+数据库连接在网站初始化前就要使用，因此必须先通过 ESA 的加密运行时配置提供；其他业务设置仍在网站后台修改。
 
-1. Pages 绑定现有 D1，变量名为 `DB`；使用 R2 时保留 `R2` 绑定。
-2. 打开原站完成初始化和存储配置。已有站点不要清空数据库、重新初始化或删除旧文件。
-3. 在 Cloudflare Pages 项目中找到**生产环境的固定 `*.pages.dev` 地址**，例如 `https://sanzhong-abc.pages.dev`。实际名称以控制台显示为准。
-4. 确认下面两个地址返回 JSON，并且后台测试存储读写正常：
+## 2. 创建 ESA 项目
 
-```text
-https://sanzhong-abc.pages.dev/api/config
-https://sanzhong-abc.pages.dev/api/health
+1. 登录 [ESA 控制台](https://esa.console.aliyun.com/)，进入“边缘计算和 AI → 函数和 Pages”。
+2. 创建项目，导入 GitHub 仓库 ZSFan888/SanZhong，分支选择 main。
+3. 根目录使用仓库根目录，Node.js 选择 22。
+4. 仓库 esa.jsonc 已设置安装 npm ci、构建 npm run build:esa、静态目录 ./dist-esa、函数入口 ./.esa/entry.js，以及 /api/_、/media/_ 优先进入函数。
+5. 不要填写 Cloudflare 的 dist/_worker.js，也不要设置 SPA 回退；后台有独立的 admin.html。
+
+ESA 配置文件的构建字段优先于控制台选项。Cloudflare 部署仍可使用 npm run build 与 dist，两个构建互不依赖。
+
+## 3. 添加一份加密数据库配置
+
+在 ESA 项目的**运行时加密变量 / Secret** 中创建 SANZHONG_DATABASE，内容是一份 JSON。字段示例：
+
+```json
+{
+  "endpoint": "https://你的实例.cn-hangzhou.ots.aliyuncs.com",
+  "instance": "你的实例名",
+  "table": "sanzhong",
+  "accessKeyId": "专用RAM的AccessKeyID",
+  "accessKeySecret": "专用RAM的AccessKeySecret"
+}
 ```
 
-`/api/config` 应包含 `"initialized": true`；`/api/health` 应返回 `"ok": true`。不要用带哈希的临时部署地址、需要 Cloudflare Access 登录的地址或会跳转的地址作为后端。
+使用真实内容替换示例。JSON 不允许注释、末尾多余逗号或中文引号。该变量由服务端 process.env.SANZHONG_DATABASE 读取，**不能加 VITE\_ 前缀，不能写入仓库或前端构建变量。**
 
-如果计划把 `3.ldtv.me` 从 Cloudflare 切到 ESA，后端仍填写该项目的 **`*.pages.dev` 地址**，不要填写 `https://3.ldtv.me`，否则切换后会回源自己，形成循环。不要禁用原 Pages 的 `pages.dev` 访问。
+如果控制台暂未提供 Secret 编辑入口，可使用阿里云官方 CLI：
 
-## 2. 在 ESA 导入 GitHub 仓库
+```sh
+npx esa-cli@latest login
+npx esa-cli@latest secret put SANZHONG_DATABASE --environment production
+```
 
-1. 打开 [阿里云 ESA 控制台](https://esa.console.aliyun.com/)，按控制台提示开通所需服务。
-2. 进入 **边缘计算和 AI → 函数和 Pages**，点击 **创建 → 导入 GitHub 仓库**。不同控制台版本的中文标签可能略有差异。
-3. 授权 GitHub，选择 `ZSFan888/SanZhong`。若私有仓库不可见，给阿里云 GitHub App 增加该仓库访问权限。
-4. 生产分支选择 `main`，根目录选择仓库根目录。
-5. Node.js 选择 **22**，使用仓库中的依赖锁文件安装。
+在克隆的仓库根目录执行，CLI 会读取 esa.jsonc 的项目名 sanzhong；确认名称与你创建的项目一致。按提示粘贴一行 JSON。新建或修改 Secret 后要创建并部署**新的生产版本**，旧版本的变量快照不会改变。不要把密钥放进命令行参数或提交到 GitHub。
 
-仓库根目录的 `esa.jsonc` 已提供以下配置，通常不需要手动改代码：
+旧教程中的 SANZHONG_BACKEND_ORIGIN 已不再使用，可以删除。当前构建不需要数据库密钥，运行时才读取。
 
-| 配置项             | 值                                                   |
-| ------------------ | ---------------------------------------------------- |
-| 项目名称           | `sanzhong`；需要其他名称时修改 `esa.jsonc` 的 `name` |
-| 生产分支           | `main`                                               |
-| 根目录             | `/`，即仓库根目录                                    |
-| 安装命令           | `npm ci`                                             |
-| 构建命令           | `npm run build:esa`                                  |
-| 静态资源目录       | `./dist-esa`                                         |
-| 函数入口           | `./.esa/entry.js`，由构建命令生成                    |
-| 优先进入函数的路径 | `/api/*`、`/media/*`                                 |
-| HTML 路由          | `autoTrailingSlash`，使 `/admin` 命中后台页面        |
+## 4. 首次初始化
 
-**ESA 中不要填 `npm run build`、`dist` 或 `dist/_worker.js`。**它们是 Cloudflare 构建产物；ESA 使用 `build:esa`、`dist-esa` 和 `.esa/entry.js`。Cloudflare 原项目继续使用原来的 `npm run build` 与 `dist`，两个平台可以连接同一个 `main` 分支。
+1. 部署成功并绑定正式 HTTPS 域名后，打开首页。
+2. 首次 /api/config 请求会访问 Tablestore；空表返回未初始化状态，页面进入 /admin。
+3. 设置管理密码。网站会把密码哈希、后台设置和登录会话保存在 Tablestore，不需要手动 SQL。
+4. 进入文件存储配置。ESA 新站默认选择 OSS，也可以选择 WebDAV。
 
-根据阿里云的配置说明，`esa.jsonc` 对应字段优先于控制台的构建选项；以后更改这些字段应修改该文件再推送。不要添加 `assets.notFoundStrategy: "singlePageApplication"`：这是一个有独立后台 HTML 的多页网站，SPA 回退可能把接口的浏览器导航请求变成首页 HTML。
+新站必须自行设置密码。旧 Cloudflare 管理密码和数据不会自动导入；先验收阿里云新站，再决定是否停用旧站。
 
-## 3. 只设置一个后端连接变量
+## 5. 在网站后台配置 OSS 或 WebDAV
 
-在创建项目时的环境变量区域添加以下**构建环境变量**。若项目已创建，可进入 **基本信息 → 构建信息 → 修改 → 环境变量** 添加，并重新部署：
+### 全部使用阿里云：OSS
 
-| 变量名                    | 示例值                           |
-| ------------------------- | -------------------------------- |
-| `SANZHONG_BACKEND_ORIGIN` | `https://sanzhong-abc.pages.dev` |
+1. 创建私有 OSS Bucket，区域尽量靠近数据库和主要用户。无需开启公共读，也无需给浏览器设置 CORS。
+2. 创建只允许网站目录读写的 RAM 凭据，权限包括 GetObject、PutObject、DeleteObject。目录前缀默认 sanzhong/。
+3. 在网站 /admin 的文件存储选择“阿里云 OSS”。
+4. 填写区域 ID（例如 cn-hangzhou）、Bucket 名、AccessKey ID、AccessKey Secret 和目录前缀。
+5. 点击“测试读写”，成功后保存设置。ESA 环境把测试分成写、读、删除三次请求，以适应边缘函数的子请求限制。
 
-填入第 1 步确认的真实后端地址，格式为 HTTPS 根地址。不能包含 `/api`、其他路径、查询参数、账号密码，也不能填写 ESA 访问域名。
+OSS 凭据保存在 Tablestore 配置中，Secret 不回显，留空会保留旧值；公开接口不返回凭据。使用专用 RAM 用户并限制表格存储访问权限。
 
-这个地址由构建程序写入服务端函数，浏览器继续请求当前域名下的 `/api/` 和 `/media/`，不需要 CORS，也无需把管理密码、WebDAV 密码、Cloudflare API Token 或 D1 ID 填到 ESA。
+### 使用已有 WebDAV
 
-仅这个连接地址需要平台级配置，因为函数必须先找到后台才能读取站点设置。网站名称、公告、备案、上传限制、存储方式与 WebDAV 凭据仍统一在网站的 `/admin` 修改。
+后台选择 WebDAV，填写最终 HTTPS 目录、账号和密码，测试并保存。基础目录提前创建；网站只会创建 uploads/ 子目录。上传、播放和删除由 ESA 直接连接 WebDAV，不经过 Cloudflare。
 
-保存后开始部署。若缺少该变量或格式错误，构建会直接报错，避免发布出能看页面却无法连接后端的版本。修改变量后必须**重新构建部署**，已有版本不会自动改变。
+不要在 ESA 独立部署中选择 R2。保留 R2 选项是为了兼容另一套 Cloudflare 构建。
 
-## 4. 绑定域名与 HTTPS
+## 6. 域名、HTTPS 与缓存
 
-1. 构建成功后，在 ESA 项目的 **域名 / 域名绑定** 中添加计划使用的子域名，例如 `memories.example.com`。
-2. 按控制台要求将域名所属站点接入并激活 ESA。如使用中国内地服务区域，按控制台要求完成域名备案与接入审核；在页脚填写备案号不等于完成备案。
-3. 根据 NS 或 CNAME 接入方式完成 DNS。CNAME 接入时，将 ESA 提供的记录填到 DNS 服务商，等待状态正常。
-4. 在 ESA 配置覆盖该子域名的 SSL/TLS 证书，确认浏览器可通过 HTTPS 打开页面及 `/assets/` 资源。
+在 ESA 项目“域名”中绑定自定义域名，并按控制台要求接入站点、配置 DNS 和证书。使用中国内地服务区域时，按平台要求完成备案和审核；填写网站页脚备案信息不会自动完成备案。
 
-使用已有 `3.ldtv.me` 时，先在 ESA 完成域名绑定与证书准备，再将原记录按 ESA 要求切换，避免在两套平台之间循环回源。Cloudflare 的原 `*.pages.dev` 后端地址和 D1 / 存储绑定继续保留。
+原有 3.ldtv.me 可在 ESA 域名绑定与证书准备好后切换 DNS。切换不会搬迁旧数据，旧 D1 和文件请先备份。
 
-预览链接可能带临时鉴权或受环境限制，适合检查构建；公开分享与后台登录请使用已绑定的正式 HTTPS 域名。
+缓存建议：
 
-## 5. 检查缓存与安全响应头
+| 路径          | 设置                                            |
+| ------------- | ----------------------------------------------- |
+| /api/*        | 绕过缓存，保留 Cookie、Set-Cookie               |
+| /media/*      | 遵循响应头、ETag 与 Range，初期不要额外强制缓存 |
+| 首页和 /admin | 不强制长期缓存                                  |
+| /assets/*     | 文件名含哈希，可长缓存                          |
 
-不要配置整站“强制缓存所有内容”。若为 ESA 域名增加缓存规则，分别设置：
-
-| 路径                                        | 建议                                               |
-| ------------------------------------------- | -------------------------------------------------- |
-| `/api/*`                                    | 不缓存，保留请求 Cookie 和响应 `Set-Cookie`        |
-| `/media/*`                                  | 遵循响应头与 Range，初次部署建议绕过额外缓存       |
-| `/`、`/index.html`、`/admin`、`/admin.html` | 不强制长期缓存，方便更新和回滚                     |
-| `/assets/*`                                 | 文件名带内容哈希，可设置较长缓存，更新使用新文件名 |
-
-ESA 函数已对接口返回 `Cache-Control: no-store`，对媒体保留 ETag、206 / 304、`Content-Range` 和流式响应。不要在额外规则中覆盖这些行为，否则可能出现后台会话混用、设置不更新或视频拖动失败。
-
-Cloudflare 的 `_headers`、`_routes.json` 和 `_worker.js` 不作为 ESA 静态文件发布。若需要与 Cloudflare 页面相同的响应头，可在 **ESA 站点的响应头修改规则** 中给页面和静态资源添加以下内容，覆盖 `/`、`/admin` 和 `/assets/*` 等静态路径；不要用页面 CSP 覆盖 `/media/*` 的专用响应头：
+Cloudflare 的 _headers、_routes.json 不会发布到 ESA。需要相同页面安全策略时，在 ESA 站点响应头规则中为静态页面设置：
 
 ```text
 X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
 X-Frame-Options: DENY
-Permissions-Policy: camera=(), microphone=(), geolocation=()
 Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data: https:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
 ```
 
-## 6. 在正式域名验收
+不要将页面 CSP 覆盖到 /media/* 的专用媒体响应。
 
-依次打开以下地址：
+## 7. 验收
 
-```text
-https://memories.example.com/
-https://memories.example.com/admin
-https://memories.example.com/api/config
-https://memories.example.com/api/health
-https://memories.example.com/api/ping
-```
+- 首页、/admin 正常显示玻璃样式，公告和备案可在后台编辑。
+- /api/config 返回 initialized: true，/api/health 返回 ok: true 和存储类型。
+- /api/ping 返回 204；延迟每 0.3 秒更新，测量浏览器到 ESA，不访问数据库。
+- 发布文字、图片和小 MP4；换浏览器确认内容共享，测试点赞、长文展开、详情和视频拖动。
+- 后台删除一条测试投稿，确认数据库记录与 OSS / WebDAV 文件同时删除。
+- 关闭 Cloudflare 地址后检查不会请求 pages.dev、workers.dev 或 Cloudflare API。不要删除尚未备份的旧数据来测试。
 
-- 首页有玻璃样式、已有留言和附件，后台页面可以登录。
-- `config` 与 `health` 返回 JSON；`ping` 返回 HTTP 204 和空响应，不显示正文是正常的。
-- 从 ESA 域名登录时使用**原来的管理密码**。Cookie 归当前访问域名所有，切换域名后需要重新登录；昵称的浏览器保存也按域名区分。不要重新初始化原数据库。
-- 试发一条文字，再试一张图片和一个小 MP4；换浏览器确认可见、点赞正常，拖动视频进度条验证范围请求。
-- 在 `/admin` 修改公告或备案信息，保存后刷新首页确认生效。
-- 浏览器网络面板里的接口与媒体请求仍指向 ESA 当前域名，而不是浏览器直接跨域访问 Cloudflare。
+## 运行范围和限制
 
-### 上传和频率限制
+此版针对一个班级的小型纪念册：数据在 Tablestore 的一个状态行中保存，使用 revision 条件写入，成功保存前不会向客户端报告成功。并发修改发生冲突会返回 409，提示重试，不会覆盖另一位同学刚保存的数据。
 
-阿里云官方 Functions and Pages 文档列有函数响应和网关等待时间限制；实际以你账号当前的产品文档、套餐及控制台限制为准。此方案的上传会经过 ESA 函数、Cloudflare 后端，再到 R2 / WebDAV。慢回源或较大视频可能先触发 ESA 超时，即使未达到本项目 30 MiB 上限。先用小文件验证，必要时在后台降低上传上限；本项目目前没有分片上传或断点续传，不能仅靠提高前端超时绕过平台限制。
+**文字、附件元信息、会话、点赞和配置总量上限为 1,500,000 UTF-8 字节，图片视频文件不计入该上限。**超限写入返回 507，已有数据保留。长留言很多或访客会话很多时可能提前达到上限；这不是无限容量数据库版本。到达前应备份并将数据结构升级为多行，不要清空已有数据来腾空间。
 
-原后端按 Cloudflare 收到的连接 IP 限流。经过 ESA 后，这个 IP 可能是 ESA 出口，多个访客可能共享限额；不会把浏览器自填的转发 IP 当作可信身份。出现正常使用却频繁提示“发布得有点快”时，在后台适当提高限额，并用 ESA 站点的访问控制或限流规则管理访客请求。
+ESA 各区域和套餐有子请求数、响应等待时间、执行时间、请求体大小等限制。当前普通请求读取一次状态、必要时写入一次；文件存储另占请求。初次自动建表最多增加两次调用，首次遇到超时可刷新；大文件慢上传仍可能触发平台限制。先用小文件验证，再在后台调整上限。没有分片上传和断点续传。
 
-0.3 秒延迟测量由 ESA 函数本地返回，不访问 D1，也不回源 Cloudflare；仍会消耗 ESA 函数请求额度。
+该版暂用站点共享限额，不信任浏览器自填的转发 IP。班级同时使用时可在后台适当提高发布和上传限额；后台登录失败次数也共用 10 分钟窗口，建议配合 ESA 的访客限流规则。不要把浏览器可修改的 Header 当作可信 IP。
 
-## 7. 更新、回滚与数据
+待发布附件不会在每次上传中扫描清理，避免超过 ESA 子请求额度；未发布或写入冲突时留下的孤立文件需维护者定期在存储中清理。删除投稿先提交元数据再删文件；存储删除失败会明确提示，需在 OSS / WebDAV 清理残留文件。已有发布内容不会因数据库提交失败提前删除附件。
 
-- 两个平台都连接 `main` 时，新提交会分别触发构建。Cloudflare 用 `build`，ESA 用 `build:esa`；涉及接口或数据库的新版本，先确认 Cloudflare 后端成功更新，再验证 ESA。
-- ESA 页面或函数回滚不会回滚 D1 数据。备份仍需要保留 D1 与 R2 / WebDAV 文件。
-- 后端网址改变时，只更新 ESA 的 `SANZHONG_BACKEND_ORIGIN` 并重新构建；不要把新地址写进前端代码。
-- 公告、备案和存储凭据更新仍在网站后台完成，不必重建 ESA。
-- 这个方案未迁移数据库到阿里云，也不会自动把 R2 文件搬到 OSS。
+数据库状态包含存储凭据。网站管理密码以 PBKDF2 哈希保存，存储凭据本身没有额外应用层加密；限制 RAM 权限并使用私有存储。TableStore Secret 放 ESA 加密运行时变量，不打包进前端或函数源码。
 
-## 常见问题
+## 更新、备份和旧站
 
-| 现象                                   | 检查                                                                                            |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 构建提示设置 `SANZHONG_BACKEND_ORIGIN` | 在 ESA 的构建环境变量中填写原 Pages 根地址，保存后重新构建                                      |
-| 找不到 `.esa/entry.js`                 | 确认使用 `npm run build:esa`，根目录为仓库根目录，部署的是最新提交                              |
-| 首页样式正常，但接口返回 HTML          | 检查是否误用了 `dist`、漏配函数入口，或启用了 SPA 回退；按仓库 `esa.jsonc` 恢复配置             |
-| `/admin` 404 或跳到首页                | 确认静态目录含 `admin.html`，使用 `htmlHandling: autoTrailingSlash`，不要给所有路径强制返回首页 |
-| 提示后端地址是 ESA 自己                | 改填原 `*.pages.dev` 地址，不要填切换后的自定义域名                                             |
-| 502、提示后端发生跳转                  | 检查原 Pages 地址是否可直接返回 JSON，有无 Access、登录验证、重定向或回源网络故障               |
-| 保存或发布提示从本站提交               | 检查是否部署了本仓库 ESA 函数，以及额外规则是否改写 Origin、移除了 `X-SanZhong`                 |
-| 后台登录后仍未登录                     | 检查 Cookie / `Set-Cookie` 是否保留，接口是否被缓存，正式域名是否使用 HTTPS                     |
-| CSS / JS 加载失败                      | 检查 ESA 自定义域名证书、构建静态目录与资源响应类型，清理旧页面缓存后重试                       |
-| 小文件正常，大视频 504                 | 查看 ESA 执行限制与回源时间，降低上传上限并使用更快的存储；不是重建数据库能解决的问题           |
-| 有公告、备案设置却没显示               | 在后台开启“显示公告”或“显示页脚”，刷新首页，确认 `/api/config` 没被缓存                         |
+同一个仓库可以继续同时支持 Cloudflare 与 ESA，但 ESA 使用自己的数据库与存储配置，两站不会自动同步。构建更新不会清空 Tablestore。备份时同时保存状态行和 OSS / WebDAV 文件，恢复时保持文件 ID 与目录一致。
 
-## 官方参考与验证范围
+**目前没有自动迁移旧 D1 / R2 数据的工具。**若需要保留原站投稿，先保留原站和备份；不要假设切域名后旧内容会自动出现，也不要直接将含 R2 路径的数据当成 ESA 已迁移数据。
 
-- [阿里云：Functions and Pages 产品与限制](https://www.alibabacloud.com/help/en/edge-security-acceleration/esa/user-guide/what-is-functions-and-pages/)
-- [阿里云：Pages 构建与路由配置](https://www.alibabacloud.com/help/en/edge-security-acceleration/esa/build-pages)
-- [阿里云：HTML 路由处理](https://www.alibabacloud.com/help/en/edge-security-acceleration/esa/user-guide/html-processing)
-- [阿里云 ESA CLI 官方中文配置说明](https://github.com/aliyun/alibabacloud-esa-cli/blob/master/docs/Config_zh_CN.md)
+## 官方参考和验证范围
 
-本仓库对 ESA 构建、网关的同源校验、Cookie 转发、上传流、视频范围响应及错误处理提供本地检查；没有使用你的阿里云账号创建项目或执行线上部署。请完成第 6 步的真实网络验收后再分享网址。
+- [ESA 构建和路由](https://www.alibabacloud.com/help/en/edge-security-acceleration/esa/build-pages)
+- [ESA 官方 CLI 配置与 Secret 命令](https://github.com/aliyun/alibabacloud-esa-cli)
+- [Tablestore 官方 SDK 和网络接入说明](https://www.alibabacloud.com/help/en/tablestore/developer-reference/overview-6)
+- [Tablestore 协议和签名实现](https://github.com/aliyun/aliyun-tablestore-nodejs-sdk)
+- [OSS V4 签名](https://www.alibabacloud.com/help/en/oss/developer-reference/recommend-to-use-signature-version-4)
+
+本地检查覆盖独立运行、后台、发布、存储、视频范围读取与并发冲突，并将 Tablestore 二进制协议及签名与官方 SDK 对照。尚未使用你的阿里云账号创建付费资源或完成真实云端部署，请按以上步骤在正式环境验收。

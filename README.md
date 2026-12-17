@@ -2,33 +2,34 @@
 
 一个无需登录的转学纪念网站。首页与后台使用液态玻璃风格，手机端默认双列，顶部文案为“我总想留下点什么”。手机底部中央的玻璃加号可以发布，电脑在标题右侧发布。每个人都可以留下文字、照片或视频，昵称会保存在浏览器里，下次自动填好，也可以修改。
 
-留言及附件信息保存在 Cloudflare D1，图片和视频可选择 **R2 或 WebDAV**，不同同学、浏览器和设备看到同一面回忆墙。使用 WebDAV 时无需 R2。首次部署从空白纪念册开始，没有虚构投稿。
+支持两套独立部署：Cloudflare Pages 使用 D1 保存数据；阿里云 ESA Pages 使用 Tablestore 保存数据，无需 Cloudflare 后端。图片和视频可选 **阿里云 OSS、WebDAV 或 Cloudflare R2**。不同设备看到同一面回忆墙，首次部署从空白纪念册开始。
 
-部署教程：[Cloudflare Pages](#部署到-cloudflare-pages全程网页操作) · [阿里云 ESA Pages](docs/esa-pages.md)。ESA 已有专用构建与同域接口函数，页面和静态资源走 ESA，数据与文件继续使用原 Cloudflare 后端。
+部署教程：[Cloudflare Pages](#部署到-cloudflare-pages全程网页操作) · [完全在阿里云部署](docs/esa-pages.md)。ESA 的页面和后端都在阿里云运行，选择 Tablestore + OSS 即可让持久化数据和附件也全部使用阿里云。
 
 ## 网站管理与自动初始化
 
 首次打开首页会自动创建数据表、补齐数据库版本，并进入初始化页面。设置管理密码后，所有应用配置都在网站的 **管理后台** 修改，保存后立即生效，不需要逐个添加 Cloudflare 环境变量或重新部署。
 
 - 管理地址：`https://你的域名/admin`，首页不提供管理入口，需直接输入该地址。
-- 可设置网站名称、首页标题、R2 / WebDAV、WebDAV 地址与凭据、上传大小与数量、各项 IP 频率限制。
+- 可设置网站名称、首页标题、OSS / WebDAV / R2、存储凭据、上传大小与数量、频率限制。ESA 版使用站点共享限额。
 - 外观设置支持雾蓝、浅紫、蜜桃、薄荷主题，玻璃透明度和模糊、电脑 2～4 列、手机 1～2 列、动画开关、公告、页脚、发布时间与点赞显示。
 - 首页公告使用相同的液态玻璃样式，可在后台单独设置标题、内容（最多 1000 字）和显示开关；关闭公告会保留已填写的内容。
 - 后台“页脚备案”可填写 ICP 备案号、公安联网备案号、各自的 HTTPS 跳转链接及公安备案 Logo 的 HTTPS 图片链接。备案号留空不显示；Logo 与公安备案号一起跳转。需要在“外观与显示”启用“显示页脚”。
 - 发布规则支持暂停发布、关闭图片或视频、设置留言上限，后台可设置每页 12～48 条和默认排序。这些规则由后端同时校验。
 - 保存、修改密码及删除成功后显示不拦截操作的长条浮窗，1.5 秒后自动消失。
 - 支持存储读写测试、投稿及附件删除、管理密码修改和退出登录。
-- 管理密码用 PBKDF2 哈希保存，后台使用 HttpOnly 会话。WebDAV 凭据保存在 D1 配置中，不是浏览器 localStorage；公开接口不返回凭据，后台也不回显已保存的密码，留空可保留。
+- 管理密码用 PBKDF2 哈希保存，后台使用 HttpOnly 会话。存储凭据保存在对应数据库中，不是浏览器 localStorage；公开接口不返回凭据，后台不回显已保存的密码和 OSS Secret，留空可保留。
 - **在 Cloudflare 网页直接添加 D1 绑定，变量名填 `DB` 即可，无需修改代码或填写 Database ID**；如果使用 R2，也在网页添加变量名为 `R2` 的资源绑定。使用 WebDAV 时只需要 `DB`。
 
 首次部署成功后先自行完成初始化，再分享网址；初始化入口在首次设置管理密码后立即关闭。没有预设管理密码或默认登录账号。请保存管理密码。
 
 ## 选择文件存储
 
-| 方式   | 在网站后台设置                             | 部署时需要                   |
-| ------ | ------------------------------------------ | ---------------------------- |
-| WebDAV | 选择 WebDAV，填写 HTTPS 目录、用户名、密码 | D1 绑定 `DB`                 |
-| R2     | 选择 R2                                    | D1 绑定 `DB` 与 R2 绑定 `R2` |
+| 方式   | 在网站后台设置                             | 部署时需要                              |
+| ------ | ------------------------------------------ | --------------------------------------- |
+| WebDAV | 选择 WebDAV，填写 HTTPS 目录、用户名、密码 | D1 绑定 `DB`                            |
+| R2     | 选择 R2                                    | D1 绑定 `DB` 与 R2 绑定 `R2`            |
+| OSS    | 填写区域、Bucket、RAM AccessKey 和目录前缀 | ESA 使用 Tablestore；Cloudflare 使用 D1 |
 
 生产部署完全通过 Cloudflare 网页管理资源绑定，仓库不提供会接管生产绑定的 `wrangler.jsonc`。[WebDAV 教程](docs/webdav.md) 也已改成后台填写；无需 `STORAGE_PROVIDER`、`WEBDAV_URL`、`WEBDAV_USERNAME`、`WEBDAV_PASSWORD` 或 `ADMIN_TOKEN` 环境变量。
 
@@ -122,15 +123,15 @@ WebDAV 账号和密码与其他站点设置保存在 D1。请限制 Cloudflare /
 
 ## 部署到阿里云 ESA Pages
 
-完整步骤见 **[阿里云 ESA Pages 部署教程](docs/esa-pages.md)**，包含 GitHub 导入、构建选项、后端地址、域名与证书、缓存、后台验收及常见故障处理。
+完整步骤见 **[阿里云 ESA Pages 独立部署教程](docs/esa-pages.md)**，包含 Tablestore、运行时 Secret、OSS、GitHub 导入、域名和验收。
 
-1. 保留正常运行的 Cloudflare Pages 后端及原 D1、R2 / WebDAV，记录生产 `*.pages.dev` 根地址。
+1. 创建阿里云 Tablestore 宽表实例，启用公网 HTTPS 访问并准备专用 RAM 凭据。
 2. 在 ESA **边缘计算和 AI → 函数和 Pages** 导入本仓库，生产分支选择 `main`，Node.js 选择 22。
-3. 添加一个构建变量 `SANZHONG_BACKEND_ORIGIN`，值为原 `https://你的项目.pages.dev`，不要填切到 ESA 后的访问域名。
+3. 添加一个加密运行时变量 `SANZHONG_DATABASE`，JSON 中填写实例、Endpoint、表名和 RAM 凭据。首次访问自动建表，不需要 SQL。
 4. 仓库 `esa.jsonc` 已指定安装 `npm ci`、构建 `npm run build:esa`、静态目录 `./dist-esa` 和函数入口 `./.esa/entry.js`；构建成功后绑定自定义域名并配置 HTTPS。
-5. 使用原管理密码登录 ESA 域名的 `/admin`，检查文字发布、上传、视频和后台设置。
+5. 首次进入 `/admin` 设置新站管理密码，在后台配置 OSS 或 WebDAV，检查发布、视频和站点设置。
 
-这是 **ESA 页面 + Cloudflare 后端** 的部署方式，不能删除 Cloudflare 项目；不需要在 ESA 添加 D1 ID、R2 凭据或 WebDAV 密码。公告、备案和业务设置仍在网站后台管理。静态资源可使用 ESA 网络，动态接口与媒体仍涉及回源，请按教程验证实际速度及平台上传限制。
+该方案不调用 Cloudflare。旧回源配置 `SANZHONG_BACKEND_ORIGIN` 已停用，旧 D1 / R2 内容不会自动搬迁。ESA 版面向小型班级纪念册：文字、元数据和配置总量上限为 1,500,000 UTF-8 字节，附件文件另存 OSS / WebDAV；并发冲突返回 409 提示重试。详细容量、平台限制和数据迁移边界见教程。
 
 ## 投稿管理
 
@@ -170,7 +171,7 @@ npm run build
 
 `npm run test:features` 使用模拟接口检查公告编辑与开关、备案链接和 Logo、长留言折叠、详情及其图片查看器、设备信息、无白边宫格和 0.3 秒且不重叠的延迟测量；不修改真实数据。
 
-`npm test` 同时覆盖 ESA 接口函数的同源校验、Cookie、上传流、视频范围请求，以及通过该函数访问真实 SQLite 后端的登录、设置保存和留言发布。`SANZHONG_BACKEND_ORIGIN=https://你的项目.pages.dev npm run build:esa` 可构建 ESA 产物；Windows PowerShell 先设置 `$env:SANZHONG_BACKEND_ORIGIN='https://你的项目.pages.dev'`，再运行 `npm run build:esa`。这些检查不代表已完成 ESA 线上部署。
+`npm test` 同时覆盖 ESA 独立后端的初始化、设置、登录、发布、点赞、文件归属、WebDAV、OSS 签名、视频范围请求和并发提交冲突。`npm run build:esa` 直接生成 ESA 产物，不需 Cloudflare 地址；数据库 Secret 在运行时注入。检查不代表已完成真实阿里云部署。
 
 仓库提供 [GitHub Actions 检查模板](docs/github-actions-ci.yml)。当前推送凭据不包含 workflow 权限，因此未直接启用；需要时将该文件复制到 `.github/workflows/ci.yml` 并使用有 workflow 权限的凭据推送，即可自动执行格式检查、后端测试与构建。Cloudflare Pages 构建不依赖此模板。
 
@@ -178,7 +179,7 @@ npm run build
 
 - 每个 IP 每 10 分钟最多发布 120 条、上传 600 个文件，每天最多上传 2 GiB；点赞每分钟最多 120 次。学校共用网络会共享限额，可以在网站管理后台调整。
 - 本版本没有验证码、举报界面和视频转码。可以结合 Cloudflare WAF 调整频率限制，必要时接入 Turnstile。
-- D1 保存昵称、文字和附件信息，所选 R2 或 WebDAV 保存文件。维护时需要同时备份数据库与文件；切换存储不会自动搬迁旧文件。
+- Cloudflare 使用 D1，ESA 使用 Tablestore 保存昵称、文字和附件信息；文件保存在 OSS / WebDAV / R2。维护时需要同时备份数据库与文件；切换平台或存储不会自动搬迁旧文件。
 - 此仓库未自动创建云资源或部署线上站点；按上述步骤绑定并部署后才能使用公网共享。
 
 ## 测试素材

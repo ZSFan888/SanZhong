@@ -232,9 +232,49 @@
             <h2>文件存储</h2>
             <label for="storage-provider">存储方式</label
             ><select id="storage-provider">
+              <option value="oss">阿里云 OSS</option>
               <option value="webdav">WebDAV</option>
               <option value="r2">Cloudflare R2</option>
             </select>
+            <div id="oss-fields" hidden>
+              <div class="field-grid">
+                <div>
+                  <label for="oss-region">OSS 区域</label
+                  ><input
+                    id="oss-region"
+                    placeholder="cn-hangzhou"
+                    maxlength="60"
+                  />
+                </div>
+                <div>
+                  <label for="oss-bucket">OSS Bucket</label
+                  ><input id="oss-bucket" maxlength="63" />
+                </div>
+                <div>
+                  <label for="oss-access-key-id">OSS AccessKey ID</label
+                  ><input
+                    id="oss-access-key-id"
+                    autocomplete="off"
+                    maxlength="256"
+                  />
+                </div>
+                <div>
+                  <label for="oss-access-key-secret">OSS AccessKey Secret</label
+                  ><input
+                    type="password"
+                    id="oss-access-key-secret"
+                    autocomplete="new-password"
+                    maxlength="256"
+                  />
+                </div>
+              </div>
+              <label for="oss-prefix">文件目录前缀</label
+              ><input id="oss-prefix" maxlength="200" placeholder="sanzhong/" />
+              <p class="hint">
+                使用私有 Bucket 和仅允许该目录读写的 RAM
+                凭据。已保存的密钥留空不修改。
+              </p>
+            </div>
             <p id="r2-note" class="hint" hidden>
               R2 需要在 Cloudflare 绑定，变量名为 R2。
             </p>
@@ -333,7 +373,7 @@
             </div>
           </section>
           <div class="save-bar">
-            <span>WebDAV 信息仅管理后台可见。</span
+            <span>存储凭据仅管理后台可见。</span
             ><button class="primary" id="save-settings">保存设置</button>
           </div>
         </form>

@@ -1,3 +1,5 @@
+import { createOss } from "../esa/oss.js";
+
 export class StorageError extends Error {
   constructor(status, message) {
     super(message);
@@ -7,7 +9,7 @@ export class StorageError extends Error {
 
 export function storageProvider(env) {
   const provider = (env.STORAGE_PROVIDER || "r2").trim().toLowerCase();
-  if (!["r2", "webdav"].includes(provider))
+  if (!["r2", "webdav", "oss"].includes(provider))
     throw new StorageError(503, "存储方式配置不正确，请联系站点维护者。");
   return provider;
 }
@@ -15,8 +17,19 @@ export function storageProvider(env) {
 export function createStorage(
   env,
   provider = storageProvider(env),
-  fetcher = fetch,
+  fetcher = env.STORAGE_FETCH || fetch,
 ) {
+  if (provider === "oss") {
+    const config = env.SITE_CONFIG || {};
+    return createOss({
+      region: config.ossRegion,
+      bucket: config.ossBucket,
+      accessKeyId: config.ossAccessKeyId,
+      accessKeySecret: config.ossAccessKeySecret,
+      prefix: config.ossPrefix || "sanzhong/",
+      fetch: fetcher,
+    });
+  }
   if (provider === "r2") {
     if (!env.R2) throw new StorageError(503, "R2 尚未配置，请联系站点维护者。");
     return {

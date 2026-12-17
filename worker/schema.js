@@ -20,3 +20,11 @@ export const adminStatements = [
 ];
 export const deviceStatement =
   "ALTER TABLE memories ADD COLUMN device_info TEXT NOT NULL DEFAULT '';";
+export const ossStatements = [
+  "CREATE TABLE IF NOT EXISTS media_oss (\n  id TEXT PRIMARY KEY,\n  owner_id TEXT NOT NULL,\n  post_id TEXT REFERENCES memories(id) ON DELETE CASCADE,\n  name TEXT NOT NULL,\n  mime TEXT NOT NULL,\n  size INTEGER NOT NULL,\n  position INTEGER NOT NULL DEFAULT 0,\n  created_at INTEGER NOT NULL,\n  storage TEXT NOT NULL DEFAULT 'r2' CHECK(storage IN ('r2', 'webdav', 'oss'))\n);",
+  "INSERT OR IGNORE INTO media_oss SELECT id,owner_id,post_id,name,mime,size,position,created_at,storage FROM media;",
+  "DROP TABLE media;",
+  "ALTER TABLE media_oss RENAME TO media;",
+  "CREATE INDEX IF NOT EXISTS media_post ON media(post_id, position);",
+  "CREATE INDEX IF NOT EXISTS media_pending ON media(created_at) WHERE post_id IS NULL;",
+];

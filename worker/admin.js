@@ -11,6 +11,11 @@ export const DEFAULT_CONFIG = {
   webdavUrl: "",
   webdavUsername: "",
   webdavPassword: "",
+  ossRegion: "cn-hangzhou",
+  ossBucket: "",
+  ossAccessKeyId: "",
+  ossAccessKeySecret: "",
+  ossPrefix: "sanzhong/",
   maxFileMiB: 30,
   maxAttachments: 9,
   postsPer10Min: 120,
@@ -165,7 +170,9 @@ export async function readSettings(env) {
 export function legacyConfig(env) {
   return {
     ...DEFAULT_CONFIG,
-    storageProvider: env.STORAGE_PROVIDER || (env.R2 ? "r2" : "webdav"),
+    storageProvider:
+      env.STORAGE_PROVIDER ||
+      (env.R2 ? "r2" : env.PLATFORM === "esa" ? "oss" : "webdav"),
     webdavUrl: env.WEBDAV_URL || "",
     webdavUsername: env.WEBDAV_USERNAME || "",
     webdavPassword: env.WEBDAV_PASSWORD || "",
@@ -209,11 +216,13 @@ export function publicConfig(config) {
 }
 function editable(config, env) {
   config = normalizeConfig(config);
-  const { webdavPassword, ...safe } = config;
+  const { webdavPassword, ossAccessKeySecret, ...safe } = config;
   return {
     ...safe,
     webdavPasswordSet: !!webdavPassword,
+    ossAccessKeySecretSet: !!ossAccessKeySecret,
     r2Available: !!env.R2,
+    platform: env.PLATFORM || "cloudflare",
   };
 }
 function validateConfig(body, previous, env) {
@@ -229,6 +238,10 @@ function validateConfig(body, previous, env) {
     "storageProvider",
     "webdavUrl",
     "webdavUsername",
+    "ossRegion",
+    "ossBucket",
+    "ossAccessKeyId",
+    "ossPrefix",
     "announcement",
     "announcementTitle",
     "footerText",
@@ -262,6 +275,23 @@ function validateConfig(body, previous, env) {
     );
     result.webdavPassword = body.webdavPassword;
   }
+  if (body.ossAccessKeySecret !== undefined && body.ossAccessKeySecret !== "") {
+    assert(
+      typeof body.ossAccessKeySecret === "string" &&
+        body.ossAccessKeySecret.length <= 256,
+      400,
+      "OSS 密钥格式不正确。",
+    );
+    result.ossAccessKeySecret = body.ossAccessKeySecret;
+  }
+  assert(
+    result.ossBucket.length <= 63 &&
+      result.ossAccessKeyId.length <= 256 &&
+      result.ossRegion.length <= 60 &&
+      result.ossPrefix.length <= 200,
+    400,
+    "OSS 配置过长。",
+  );
   assert(
     result.webdavUrl.length <= 2048 && result.webdavUsername.length <= 256,
     400,
@@ -352,12 +382,14 @@ function validateConfig(body, previous, env) {
       result[key] = body[key];
     }
   assert(
-    ["r2", "webdav"].includes(result.storageProvider),
+    ["r2", "webdav", "oss"].includes(result.storageProvider),
     400,
-    "请选择 R2 或 WebDAV。",
+    "请选择 OSS、WebDAV 或 R2。",
   );
   if (result.storageProvider === "webdav")
     createStorage(runtimeEnv(env, result), "webdav");
+  else if (result.storageProvider === "oss")
+    createStorage(runtimeEnv(env, result), "oss");
   else assert(env.R2, 400, "部署时还未绑定 R2，请先绑定或选择 WebDAV。");
   return result;
 }
@@ -448,12 +480,32 @@ export async function adminRoute(request, env, url, readJson) {
     return json(editable(config, env));
   }
   if (url.pathname === "/api/admin/storage-test" && request.method === "POST") {
-    const config = validateConfig(
-      await readJson(request),
-      JSON.parse(settings.config),
-      env,
-    );
+    const body = await readJson(request);
+    const config = validateConfig(body, JSON.parse(settings.config), env);
     const storage = createStorage(runtimeEnv(env, config));
+    if (env.PLATFORM === "esa") {
+      assert(
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+          body.testId || "",
+        ) && ["write", "read", "delete"].includes(body.stage),
+        400,
+        "存储测试参数不正确。",
+      );
+      const key = `uploads/${body.testId}`,
+        bytes = encoder.encode("SanZhong storage check");
+      if (body.stage === "write") await storage.put(key, bytes, "text/plain");
+      if (body.stage === "read") {
+        const file = await storage.get(key);
+        assert(
+          file &&
+            (await new Response(file.body).text()) === "SanZhong storage check",
+          502,
+          "存储测试内容不一致。",
+        );
+      }
+      if (body.stage === "delete") await storage.delete(key);
+      return json({ ok: true });
+    }
     const key = `uploads/${crypto.randomUUID()}`,
       bytes = encoder.encode("SanZhong storage check");
     let uploaded = false;

@@ -13,7 +13,17 @@ $("#confirm-delete").addEventListener("click", async () => {
   const { post, row, remove } = deleteTarget;
   await deleteWindow.close();
   action(remove, async () => {
-    await requestJson(`/api/admin/memories/${post.id}`, { method: "DELETE" });
+    const result = await requestJson(`/api/admin/memories/${post.id}`, {
+      method: "DELETE",
+    });
+    if (result.attachments) {
+      for (const attachment of result.attachments)
+        await requestJson(
+          `/api/admin/memories/${post.id}?attachment=${attachment}`,
+          { method: "DELETE" },
+        );
+      await requestJson(`/api/admin/memories/${post.id}`, { method: "DELETE" });
+    }
     row.remove();
     status("");
     notify("已删除");
@@ -26,6 +36,11 @@ const fieldMap = {
   webdavUrl: "webdav-url",
   webdavUsername: "webdav-username",
   webdavPassword: "webdav-password",
+  ossRegion: "oss-region",
+  ossBucket: "oss-bucket",
+  ossAccessKeyId: "oss-access-key-id",
+  ossAccessKeySecret: "oss-access-key-secret",
+  ossPrefix: "oss-prefix",
   maxFileMiB: "max-file",
   maxAttachments: "max-attachments",
   postsPer10Min: "posts-limit",
@@ -104,7 +119,9 @@ async function action(button, fn) {
 function toggleStorage() {
   const dav = $("#storage-provider").value === "webdav";
   $("#webdav-fields").hidden = !dav;
-  $("#r2-note").hidden = dav;
+  const provider = $("#storage-provider").value;
+  $("#r2-note").hidden = provider !== "r2";
+  $("#oss-fields").hidden = provider !== "oss";
 }
 $("#storage-provider").addEventListener("change", toggleStorage);
 function config() {
@@ -123,10 +140,21 @@ function populate(value) {
   settings = value;
   for (const [key, id] of Object.entries(fieldMap)) {
     if (switches.has(key)) $("#" + id).checked = value[key];
-    else $("#" + id).value = key === "webdavPassword" ? "" : (value[key] ?? "");
+    else
+      $("#" + id).value = ["webdavPassword", "ossAccessKeySecret"].includes(key)
+        ? ""
+        : (value[key] ?? "");
   }
   applyAppearance(value);
+  const r2Option = document.querySelector(
+    '#storage-provider option[value="r2"]',
+  );
+  r2Option.hidden = value.platform === "esa";
+  r2Option.disabled = value.platform === "esa";
   $("#webdav-password").placeholder = value.webdavPasswordSet
+    ? "已保存，留空不修改"
+    : "未设置";
+  $("#oss-access-key-secret").placeholder = value.ossAccessKeySecretSet
     ? "已保存，留空不修改"
     : "未设置";
   toggleStorage();
@@ -190,11 +218,15 @@ $("#test-storage").addEventListener("click", () =>
   action($("#test-storage"), async () => {
     $("#storage-result").textContent = "正在测试…";
     try {
-      await requestJson("/api/admin/storage-test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(config()),
-      });
+      const testId = crypto.randomUUID();
+      for (const stage of settings.platform === "esa"
+        ? ["write", "read", "delete"]
+        : [undefined])
+        await requestJson("/api/admin/storage-test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...config(), testId, stage }),
+        });
       $("#storage-result").textContent = "读写与删除正常";
     } catch (error) {
       $("#storage-result").textContent = "测试失败";
