@@ -63,7 +63,7 @@ try {
     else if (path === "/api/memories" && request.method() === "POST") {
       await new Promise((resolve) => (publishResponse = resolve));
       json = { ok: true };
-    } else if (path === "/api/memories")
+    } else if (path === "/api/memories" || path === "/api/admin/memories")
       json = { posts: deleted ? [] : [post], total: deleted ? 0 : 1 };
     else if (path === "/api/admin/session")
       json = { authenticated: true, initialized: true };

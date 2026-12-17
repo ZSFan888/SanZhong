@@ -25,6 +25,10 @@ $("#confirm-delete").addEventListener("click", async () => {
       await requestJson(`/api/admin/memories/${post.id}`, { method: "DELETE" });
     }
     row.remove();
+    navigator.serviceWorker?.controller?.postMessage({
+      type: "remove-media",
+      urls: post.media.map((file) => file.url),
+    });
     status("");
     notify("已删除");
   });
@@ -53,6 +57,7 @@ const fieldMap = {
   footerText: "footer-text",
   icpNumber: "icp-number",
   icpUrl: "icp-url",
+  icpLogoUrl: "icp-logo-url",
   policeNumber: "police-number",
   policeUrl: "police-url",
   policeLogoUrl: "police-logo-url",
@@ -98,7 +103,8 @@ const switches = new Set([
 ]);
 let initialized = false,
   nextCursor = null,
-  settings;
+  settings,
+  searchHash = "";
 function status(text) {
   $("#status").textContent = text;
 }
@@ -170,7 +176,6 @@ async function boot() {
     ? ""
     : "数据库已自动准备好，请设置管理密码。";
   $("#confirm-row").hidden = initialized;
-  $("#confirm-password").required = !initialized;
   $("#admin-password").autocomplete = initialized
     ? "current-password"
     : "new-password";
@@ -259,6 +264,9 @@ $("#password-form").addEventListener("submit", (event) => {
 function renderPost(post) {
   const row = document.createElement("article");
   row.className = "post-row";
+  const shortHash = document.createElement("code");
+  shortHash.className = "post-hash";
+  shortHash.textContent = `#${post.shortHash || post.id.slice(0, 6)}`;
   const content = document.createElement("div"),
     author = document.createElement("strong"),
     date = document.createElement("small"),
@@ -279,8 +287,31 @@ function renderPost(post) {
     link.rel = "noopener";
     link.textContent = file.type === "image" ? "查看图片" : "查看视频";
     media.append(link);
+    if (searchHash) {
+      const preview = document.createElement(
+        file.type === "image" ? "img" : "video",
+      );
+      preview.src = file.url;
+      preview.className = "admin-media-preview";
+      if (file.type === "image") {
+        preview.alt = "投稿照片";
+        preview.loading = "lazy";
+      } else {
+        preview.controls = true;
+        preview.preload = "metadata";
+        preview.playsInline = true;
+      }
+      const container = document.createElement("div");
+      container.className = "admin-preview-item";
+      if (file.type === "image") {
+        const imageLink = link.cloneNode();
+        imageLink.append(preview);
+        container.append(imageLink);
+      } else container.append(preview);
+      media.append(container);
+    }
   }
-  content.append(author, date, device, text, media);
+  content.append(author, shortHash, date, device, text, media);
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "delete-post";
@@ -293,13 +324,28 @@ function renderPost(post) {
 }
 async function loadPosts(append = false) {
   const params = new URLSearchParams({ sort: "newest" });
+  if (searchHash) params.set("hash", searchHash);
   if (append && nextCursor) params.set("cursor", nextCursor);
-  const data = await requestJson("/api/memories?" + params);
+  const data = await requestJson("/api/admin/memories?" + params);
   if (!append) $("#admin-posts").replaceChildren();
   for (const post of data.posts) $("#admin-posts").append(renderPost(post));
+  if (!append && !data.posts.length)
+    $("#admin-posts").textContent = searchHash
+      ? "没有找到对应投稿。"
+      : "暂无投稿。";
   nextCursor = data.nextCursor;
   $("#more-posts").hidden = !nextCursor;
 }
+$("#post-search-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  searchHash = $("#post-search").value.trim().toLowerCase();
+  action(event.submitter, () => loadPosts());
+});
+$("#clear-search").addEventListener("click", (event) => {
+  searchHash = "";
+  $("#post-search").value = "";
+  action(event.currentTarget, () => loadPosts());
+});
 $("#refresh-posts").addEventListener("click", (event) =>
   action(event.currentTarget, () => loadPosts()),
 );

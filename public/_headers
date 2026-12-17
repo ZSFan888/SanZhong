@@ -7,3 +7,6 @@
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+
+/media-cache-sw.js
+  Cache-Control: no-cache

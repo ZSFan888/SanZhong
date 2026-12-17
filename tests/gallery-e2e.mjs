@@ -228,7 +228,7 @@ try {
       document.querySelector("#lightbox-caption span").textContent === "6 / 9",
   );
   checks++;
-  await page.locator(".lightbox-prev").click();
+  await page.keyboard.press("ArrowLeft");
   check(
     (await page.locator("#lightbox-caption span").textContent()) === "5 / 9",
   );
@@ -239,14 +239,14 @@ try {
   await page.keyboard.press("Escape");
   await page.locator("#lightbox-dialog").waitFor({ state: "hidden" });
   await nine.locator('[data-media-index="8"]').click();
-  await page.locator(".lightbox-next").click();
+  await page.keyboard.press("ArrowRight");
   check(
     (await page.locator("#lightbox-caption span").textContent()) === "1 / 9",
   );
   await page.locator(".lightbox-close").click();
   const single = page.locator(".gallery-single").first();
   await single.locator(".card-media").click();
-  check(!(await page.locator(".lightbox-next").isVisible()));
+  check((await page.locator(".lightbox-prev,.lightbox-next").count()) === 0);
   await page.keyboard.press("Escape");
   const mixed = page.locator(".memory-card").filter({ hasText: "图片和视频" });
   await mixed.locator('[data-media-index="1"]').click();

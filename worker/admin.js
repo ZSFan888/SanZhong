@@ -28,6 +28,7 @@ export const DEFAULT_CONFIG = {
   footerText: "我们各自向前，也永远是我们。",
   icpNumber: "",
   icpUrl: "https://beian.miit.gov.cn/",
+  icpLogoUrl: "",
   policeNumber: "",
   policeUrl: "https://beian.mps.gov.cn/",
   policeLogoUrl: "",
@@ -82,6 +83,7 @@ function random() {
     .join("");
 }
 async function passwordHash(password, salt) {
+  if (password === "") return "";
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(password),
@@ -107,11 +109,7 @@ async function passwordHash(password, salt) {
     .join("");
 }
 function validatePassword(value) {
-  assert(
-    typeof value === "string" && value.length >= 10 && value.length <= 128,
-    400,
-    "管理密码需要 10～128 个字符。",
-  );
+  assert(typeof value === "string", 400, "密码格式不正确。");
 }
 function cookie(request, value, maxAge = SESSION_LIFETIME / 1000) {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${new URL(request.url).protocol === "https:" ? "; Secure" : ""}`;
@@ -129,6 +127,8 @@ async function loginSession(request, db) {
   return { "Set-Cookie": cookie(request, token) };
 }
 export async function adminIdentity(request, env) {
+  const settings = await readSettings(env);
+  if (settings?.password_hash === "") return { unprotected: true };
   const token = request.headers
     .get("Cookie")
     ?.split(/;\s*/)
@@ -193,6 +193,7 @@ export function publicConfig(config) {
         "footerText",
         "icpNumber",
         "icpUrl",
+        "icpLogoUrl",
         "policeNumber",
         "policeUrl",
         "policeLogoUrl",
@@ -247,6 +248,7 @@ function validateConfig(body, previous, env) {
     "footerText",
     "icpNumber",
     "icpUrl",
+    "icpLogoUrl",
     "policeNumber",
     "policeUrl",
     "policeLogoUrl",
@@ -309,7 +311,7 @@ function validateConfig(body, previous, env) {
     400,
     "备案号最多 100 字。",
   );
-  for (const key of ["icpUrl", "policeUrl", "policeLogoUrl"]) {
+  for (const key of ["icpUrl", "icpLogoUrl", "policeUrl", "policeLogoUrl"]) {
     if (!result[key]) continue;
     let url;
     try {
@@ -437,11 +439,7 @@ export async function adminRoute(request, env, url, readJson) {
     assert(settings, 409, "请先初始化网站。");
     await authLimit(request, env);
     const body = await readJson(request);
-    assert(
-      typeof body.password === "string" && body.password.length <= 128,
-      401,
-      "管理密码不正确。",
-    );
+    assert(typeof body.password === "string", 401, "管理密码不正确。");
     assert(
       (await passwordHash(body.password, settings.password_salt)) ===
         settings.password_hash,
@@ -459,9 +457,10 @@ export async function adminRoute(request, env, url, readJson) {
   await requireAdmin(request, env);
   if (url.pathname === "/api/admin/logout" && request.method === "POST") {
     const identity = await adminIdentity(request, env);
-    await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?")
-      .bind(identity.token_hash)
-      .run();
+    if (identity.token_hash)
+      await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?")
+        .bind(identity.token_hash)
+        .run();
     return json({ ok: true }, 200, { "Set-Cookie": cookie(request, "", 0) });
   }
   if (url.pathname === "/api/admin/settings" && request.method === "GET")
@@ -526,12 +525,7 @@ export async function adminRoute(request, env, url, readJson) {
   if (url.pathname === "/api/admin/password" && request.method === "PUT") {
     const body = await readJson(request);
     validatePassword(body.newPassword);
-    assert(
-      typeof body.currentPassword === "string" &&
-        body.currentPassword.length <= 128,
-      400,
-      "当前密码不正确。",
-    );
+    assert(typeof body.currentPassword === "string", 400, "当前密码不正确。");
     await authLimit(request, env);
     assert(
       (await passwordHash(body.currentPassword, settings.password_salt)) ===

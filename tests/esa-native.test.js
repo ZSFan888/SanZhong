@@ -97,6 +97,15 @@ test("native ESA runs setup, settings, publishing, shared likes, moderation and 
     mediaIds: [],
   };
   assert.equal((await guest("/api/memories", "POST", post)).status, 201);
+  const searched = await admin(
+    `/api/admin/memories?hash=${post.id.slice(0, 6)}`,
+  );
+  assert.equal(searched.status, 200);
+  assert.equal((await searched.json()).posts[0].id, post.id);
+  assert.equal(
+    (await guest(`/api/admin/memories?hash=${post.id.slice(0, 6)}`)).status,
+    401,
+  );
   assert.equal((await guest("/api/memories", "POST", post)).status, 200);
   assert.equal((await other("/api/memories", "POST", post)).status, 409);
   assert.equal(

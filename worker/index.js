@@ -339,6 +339,15 @@ async function publish(request, env) {
 }
 
 async function list(request, env, url) {
+  const shortHash = url.searchParams.get("hash")?.toLowerCase() || "";
+  if (shortHash) {
+    await requireAdmin(request, env);
+    assert(
+      /^[a-f0-9]{6}$/.test(shortHash),
+      400,
+      "请输入 6 位投稿编号（0–9、a–f）。",
+    );
+  }
   const type = url.searchParams.get("type") || "all";
   const sort = url.searchParams.get("sort") || env.SITE_CONFIG.defaultSort;
   const pageSize = env.SITE_CONFIG.pageSize;
@@ -355,6 +364,10 @@ async function list(request, env, url) {
   );
   const conditions = [];
   const args = [];
+  if (shortHash) {
+    conditions.push("substr(id, 1, 6) = ?");
+    args.push(shortHash);
+  }
   if (type === "image") conditions.push("has_image = 1");
   if (type === "video") conditions.push("has_video = 1");
   if (type === "text") conditions.push("has_image = 0 AND has_video = 0");
@@ -375,7 +388,8 @@ async function list(request, env, url) {
         value.score >= 0 &&
         UUID.test(value.id || "") &&
         value.type === type &&
-        value.sort === sort,
+        value.sort === sort &&
+        (value.hash || "") === shortHash,
       400,
       "分页标识已失效，请刷新重试。",
     );
@@ -404,6 +418,7 @@ async function list(request, env, url) {
     : [];
   const posts = rows.map((row) => ({
     id: row.id,
+    shortHash: row.id.slice(0, 6),
     nickname: row.nickname,
     text: row.text,
     color: row.color,
@@ -424,7 +439,15 @@ async function list(request, env, url) {
   }));
   const last = rows.at(-1);
   const nextCursor = more
-    ? btoa(JSON.stringify({ score: last[score], id: last.id, type, sort }))
+    ? btoa(
+        JSON.stringify({
+          score: last[score],
+          id: last.id,
+          type,
+          sort,
+          hash: shortHash,
+        }),
+      )
     : null;
   return json(
     { posts, total: total.results[0].count, nextCursor },
@@ -473,7 +496,7 @@ async function mediaResponse(request, env, id) {
   const headers = new Headers({
     "Content-Type": record.mime,
     "Accept-Ranges": "bytes",
-    "Cache-Control": "public, max-age=0, must-revalidate",
+    "Cache-Control": "public, max-age=2592000, immutable",
     ETag: head.httpEtag,
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy":
@@ -594,6 +617,10 @@ async function route(request, env, ctx) {
   }
   if (url.pathname === "/api/memories" && request.method === "GET")
     return list(request, env, url);
+  if (url.pathname === "/api/admin/memories" && request.method === "GET") {
+    await requireAdmin(request, env);
+    return list(request, env, url);
+  }
   if (url.pathname === "/api/memories" && request.method === "POST")
     return publish(request, env);
   if (url.pathname === "/api/uploads" && request.method === "POST")

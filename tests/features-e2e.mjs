@@ -87,7 +87,7 @@ try {
       json = config;
     } else if (path === "/api/admin/session")
       json = { authenticated: true, initialized: true };
-    else if (path === "/api/memories")
+    else if (path === "/api/memories" || path === "/api/admin/memories")
       json = { posts, total: posts.length, nextCursor: null };
     else json = { ok: true };
     await route.fulfill({ json });
@@ -117,6 +117,8 @@ try {
       .locator("#announcement")
       .evaluate((a) => getComputedStyle(a).backdropFilter !== "none"),
   );
+  await page.locator("#close-announcement").click();
+  await page.locator("#announcement").waitFor({ state: "hidden" });
   const card = page.locator('[data-post-id="long"]');
   const expand = card.locator("[data-expand]");
   await expand.waitFor({ state: "visible" });

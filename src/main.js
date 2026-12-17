@@ -55,6 +55,17 @@ hydrateIcons();
 const grid = document.querySelector("#memory-grid");
 const composer = document.querySelector("#composer-dialog");
 const lightbox = document.querySelector("#lightbox-dialog");
+const announcement = document.querySelector("#announcement");
+const announcementWindow = createDialog(announcement);
+let announcementKey = "";
+document
+  .querySelector("#close-announcement")
+  .addEventListener("click", () => void announcementWindow.close());
+announcement.addEventListener("dialog-closing", () => {
+  try {
+    localStorage.setItem("sanzhong-dismissed-announcement", announcementKey);
+  } catch {}
+});
 const detail = document.querySelector("#detail-dialog");
 const detailWindow = createDialog(detail);
 document
@@ -137,7 +148,7 @@ function openDetail(id) {
   if (!post) return;
   const device = post.device;
   document.querySelector("#detail-content").innerHTML =
-    `<div class="detail-author"><strong>${escapeHtml(post.nickname)}</strong>${siteConfig.showDates ? `<time>${escapeHtml(new Date(post.createdAt).toLocaleString("zh-CN"))}</time>` : ""}</div>${post.text ? `<p class="detail-text">${escapeHtml(post.text)}</p>` : ""}${mediaMarkup(post, false)}<dl class="device-info"><div><dt>设备</dt><dd>${escapeHtml(device?.type || "未记录")}</dd></div><div><dt>系统</dt><dd>${escapeHtml(device?.os || "未记录")}</dd></div><div><dt>浏览器</dt><dd>${escapeHtml(device?.browser || "未记录")}</dd></div></dl>`;
+    `<div class="detail-author"><strong>${escapeHtml(post.nickname)}</strong><code class="post-hash">#${escapeHtml(post.shortHash || post.id.slice(0, 6))}</code>${siteConfig.showDates ? `<time>${escapeHtml(new Date(post.createdAt).toLocaleString("zh-CN"))}</time>` : ""}</div>${post.text ? `<p class="detail-text">${escapeHtml(post.text)}</p>` : ""}${mediaMarkup(post, false)}<dl class="device-info"><div><dt>设备</dt><dd>${escapeHtml(device?.type || "未记录")}</dd></div><div><dt>系统</dt><dd>${escapeHtml(device?.os || "未记录")}</dd></div><div><dt>浏览器</dt><dd>${escapeHtml(device?.browser || "未记录")}</dd></div></dl>`;
   detailWindow.open();
 }
 detail.addEventListener("close", () => {
@@ -174,7 +185,7 @@ function renderRecords(config) {
   const root = document.querySelector("#footer-records");
   root.replaceChildren();
   for (const [number, href, police, logo] of [
-    [config.icpNumber, config.icpUrl, false],
+    [config.icpNumber, config.icpUrl, false, config.icpLogoUrl],
     [config.policeNumber, config.policeUrl, true, config.policeLogoUrl],
   ]) {
     if (!number || !httpsUrl(href)) continue;
@@ -182,16 +193,18 @@ function renderRecords(config) {
     link.href = httpsUrl(href);
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    if (police) {
+    link.className = "record-link";
+    {
       const mark = document.createElement("span");
       mark.className = "record-mark";
-      mark.innerHTML =
-        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>';
+      mark.innerHTML = police
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3 8-8 11-5-3-8-6-8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8m-8 4h5"/></svg>';
       link.append(mark);
       if (httpsUrl(logo)) {
         const image = document.createElement("img");
         image.src = httpsUrl(logo);
-        image.alt = "公安备案";
+        image.alt = police ? "公安备案" : "ICP 备案";
         image.referrerPolicy = "no-referrer";
         image.loading = "lazy";
         image.addEventListener("load", () => {
@@ -620,12 +633,6 @@ function renderLightbox(direction = 0) {
   }
   document.querySelector("#lightbox-caption").innerHTML =
     `${escapeHtml(lightboxAuthor)}的回忆<span>${lightboxIndex + 1} / ${lightboxItems.length}</span>`;
-  document
-    .querySelector(".lightbox-prev")
-    .classList.toggle("hidden", lightboxItems.length < 2);
-  document
-    .querySelector(".lightbox-next")
-    .classList.toggle("hidden", lightboxItems.length < 2);
 }
 function moveLightbox(direction) {
   if (!lightbox.open || lightboxWindow.closing || lightboxItems.length < 2)
@@ -637,14 +644,6 @@ function moveLightbox(direction) {
 document
   .querySelector(".lightbox-close")
   .addEventListener("click", () => void lightboxWindow.close());
-document.querySelector(".lightbox-prev").addEventListener("click", (event) => {
-  event.stopPropagation();
-  moveLightbox(-1);
-});
-document.querySelector(".lightbox-next").addEventListener("click", (event) => {
-  event.stopPropagation();
-  moveLightbox(1);
-});
 lightbox.addEventListener("keydown", (event) => {
   if (event.key === "ArrowLeft") {
     event.preventDefault();
@@ -657,6 +656,9 @@ lightbox.addEventListener("keydown", (event) => {
 });
 
 const viewerContent = document.querySelector("#lightbox-content");
+viewerContent.addEventListener("click", (event) => {
+  if (event.target === viewerContent) void lightboxWindow.close();
+});
 let swipe = null,
   suppressViewerClickUntil = 0;
 function resetSwipe() {
@@ -769,8 +771,22 @@ try {
       config.announcementTitle || "公告";
     document.querySelector("#announcement-content").textContent =
       config.announcement || "";
-    document.querySelector("#announcement").hidden =
-      config.announcementEnabled === false || !config.announcement;
+    announcementKey = JSON.stringify([
+      config.announcementTitle || "公告",
+      config.announcement || "",
+    ]);
+    let dismissed = false;
+    try {
+      dismissed =
+        localStorage.getItem("sanzhong-dismissed-announcement") ===
+        announcementKey;
+    } catch {}
+    if (
+      config.announcementEnabled !== false &&
+      config.announcement &&
+      !dismissed
+    )
+      announcementWindow.open();
     renderRecords(config);
     document
       .querySelectorAll("[data-open-composer]")

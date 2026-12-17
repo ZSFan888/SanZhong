@@ -58,7 +58,7 @@ npx esa-cli@latest secret put SANZHONG_DATABASE --environment production
 3. 设置管理密码。网站会把密码哈希、后台设置和登录会话保存在 Tablestore，不需要手动 SQL。
 4. 进入文件存储配置。ESA 新站默认选择 OSS，也可以选择 WebDAV。
 
-新站必须自行设置密码。旧 Cloudflare 管理密码和数据不会自动导入；先验收阿里云新站，再决定是否停用旧站。
+管理密码可任意长度，也可以留空；留空表示任何访问 /admin 的人都能进入管理后台。旧 Cloudflare 管理密码和数据不会自动导入；先验收阿里云新站，再决定是否停用旧站。
 
 ## 5. 在网站后台配置 OSS 或 WebDAV
 
@@ -92,6 +92,8 @@ OSS 凭据保存在 Tablestore 配置中，Secret 不回显，留空会保留旧
 | /media/*      | 遵循响应头、ETag 与 Range，初期不要额外强制缓存 |
 | 首页和 /admin | 不强制长期缓存                                  |
 | /assets/*     | 文件名含哈希，可长缓存                          |
+
+图片已支持 30 天 HTTP 缓存和浏览器本地缓存，已看过的图片可直接复用。/media-cache-sw.js 必须返回 JavaScript，建议 no-cache 以便更新；不要把它重写成首页。不要强制缓存 /api/*，避免后台会话和最新投稿失效。
 
 Cloudflare 的 _headers、_routes.json 不会发布到 ESA。需要相同页面安全策略时，在 ESA 站点响应头规则中为静态页面设置：
 

@@ -101,7 +101,7 @@ test("first homepage visit creates empty database automatically and setup is sin
       5,
     );
     assert.equal(
-      (await a("/api/setup", "POST", { password: "short" })).status,
+      (await a("/api/setup", "POST", { password: 123 })).status,
       400,
     );
     assert.equal((await a("/api/setup", "POST", { password })).status, 201);
@@ -616,6 +616,106 @@ test("Cloudflare schema upgrade permits OSS attachments and keeps their storage 
       (await (await admin("/api/config")).json()).ossAccessKeyId,
       undefined,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test("passwords accept short, long and empty values, with empty password allowing direct administration", async () => {
+  const f = fixture();
+  try {
+    const admin = f.client(),
+      visitor = f.client("other");
+    assert.equal(
+      (await admin("/api/setup", "POST", { password: "a" })).status,
+      201,
+    );
+    assert.equal(
+      (await visitor("/api/admin/login", "POST", { password: "wrong" })).status,
+      401,
+    );
+    const long = "任意密码🙂".repeat(60);
+    assert.equal(
+      (
+        await admin("/api/admin/password", "PUT", {
+          currentPassword: "a",
+          newPassword: long,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await visitor("/api/admin/login", "POST", { password: long })).status,
+      200,
+    );
+    assert.equal(
+      (
+        await admin("/api/admin/password", "PUT", {
+          currentPassword: long,
+          newPassword: "",
+        })
+      ).status,
+      200,
+    );
+    const open = f.client("new-visitor");
+    assert.equal(
+      (await (await open("/api/admin/session")).json()).authenticated,
+      true,
+    );
+    assert.equal((await open("/api/admin/settings")).status, 200);
+    assert.equal((await open("/api/admin/logout", "POST")).status, 200);
+    assert.equal(
+      (
+        await open("/api/admin/password", "PUT", {
+          currentPassword: "",
+          newPassword: "z",
+        })
+      ).status,
+      200,
+    );
+    assert.equal((await visitor("/api/admin/settings")).status, 401);
+  } finally {
+    f.close();
+  }
+  const blank = fixture();
+  try {
+    assert.equal(
+      (await blank.client()("/api/setup", "POST", { password: "" })).status,
+      201,
+    );
+    assert.equal(
+      (await blank.client("guest")("/api/admin/settings")).status,
+      200,
+    );
+  } finally {
+    blank.close();
+  }
+});
+
+test("admin short-hash search covers all posts, returns collisions and stays protected", async () => {
+  const f = fixture();
+  try {
+    const admin = f.client(),
+      guest = f.client("visitor");
+    await admin("/api/setup", "POST", { password });
+    const ids = [
+      "abcdef00-1111-4111-8111-111111111111",
+      "abcdef01-2222-4222-8222-222222222222",
+    ];
+    for (let i = 0; i < 32; i++) {
+      const id = ids[i] || crypto.randomUUID();
+      f.sqlite
+        .prepare(
+          "INSERT INTO memories(id,owner_id,nickname,text,color,created_at) VALUES(?,?,?,?,?,?)",
+        )
+        .run(id, "owner", "同学", "搜索", "blue", i + 1);
+    }
+    assert.equal((await guest("/api/admin/memories?hash=abcdef")).status, 401);
+    assert.equal((await guest("/api/memories?hash=abcdef")).status, 401);
+    assert.equal((await admin("/api/admin/memories?hash=abc")).status, 400);
+    const data = await (await admin("/api/admin/memories?hash=ABCDEF")).json();
+    assert.deepEqual(new Set(data.posts.map((p) => p.id)), new Set(ids));
+    assert.ok(data.posts.every((p) => p.shortHash === "abcdef"));
   } finally {
     f.close();
   }

@@ -200,9 +200,12 @@ export function createDatabase(state) {
         rows = rows.filter((r) => !r.has_image && !r.has_video);
       const score = sql.includes("ORDER BY likes") ? "likes" : "created_at";
       const ascending = sql.includes(`ORDER BY ${score} ASC`);
-      if (args.length > 2) {
-        const value = args[1],
-          id = args[3];
+      const hasHash = sql.includes("substr(id, 1, 6) = ?");
+      if (hasHash) rows = rows.filter((r) => r.id.slice(0, 6) === args[1]);
+      const cursorStart = hasHash ? 2 : 1;
+      if (args.length > cursorStart + 1) {
+        const value = args[cursorStart],
+          id = args[cursorStart + 2];
         rows = rows.filter((r) =>
           ascending
             ? r[score] > value || (r[score] === value && r.id > id)

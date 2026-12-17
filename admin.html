@@ -27,9 +27,6 @@
             type="password"
             id="admin-password"
             autocomplete="current-password"
-            required
-            minlength="10"
-            maxlength="128"
           />
           <div id="confirm-row" hidden>
             <label for="confirm-password">确认密码</label
@@ -37,7 +34,6 @@
               type="password"
               id="confirm-password"
               autocomplete="new-password"
-              maxlength="128"
             />
           </div>
           <button class="primary" id="auth-submit">登录</button>
@@ -201,6 +197,13 @@
               id="police-logo-url"
               maxlength="2048"
               placeholder="https://…"
+            />
+            <label for="icp-logo-url">ICP 备案 Logo 链接</label>
+            <input
+              type="url"
+              id="icp-logo-url"
+              maxlength="2048"
+              placeholder="留空使用主题图标"
             />
             <p class="hint">
               备案号留空不显示；链接使用 HTTPS。Logo 与备案号一起跳转。
@@ -387,7 +390,6 @@
                   id="current-password"
                   type="password"
                   autocomplete="current-password"
-                  required
                 />
               </div>
               <div>
@@ -396,9 +398,6 @@
                   id="new-password"
                   type="password"
                   autocomplete="new-password"
-                  minlength="10"
-                  maxlength="128"
-                  required
                 />
               </div>
             </div>
@@ -410,6 +409,19 @@
             <h2>投稿管理</h2>
             <button id="refresh-posts" class="secondary">刷新</button>
           </div>
+          <form id="post-search-form" class="post-search">
+            <input
+              id="post-search"
+              aria-label="投稿编号"
+              placeholder="6 位投稿编号"
+              maxlength="6"
+              pattern="[a-fA-F0-9]{6}"
+            />
+            <button class="secondary" type="submit">搜索</button>
+            <button class="secondary" type="button" id="clear-search">
+              清除
+            </button>
+          </form>
           <div id="admin-posts"></div>
           <button id="more-posts" class="secondary" hidden>加载更多</button>
         </section>
