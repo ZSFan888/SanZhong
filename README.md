@@ -100,6 +100,7 @@ Cloudflare → **Workers & Pages → Create application → Continue to Pages / 
 - **保留已有 R2 绑定及桶名**，否则旧 R2 文件无法读取。每个附件保留自己的存储方式，切换不会自动搬迁文件；更换 WebDAV 地址时也要保留旧文件路径或自行迁移。
 - 预览分支应绑定独立 D1 和测试存储。不要让陌生预览共享生产配置数据库。
 - 自定义域名：Pages → **Custom domains → Set up a custom domain**，按提示配置 DNS 和证书即可。
+- 页面样式、脚本都从当前域名加载，中文字体使用设备系统字体，不依赖 Google Fonts。若自定义域名出现白底、默认字体或图片布局错乱，先到 Pages → **Deployments** 确认最新 `main` 提交已在生产环境部署成功；打开部署详情中的网址和自定义域名对比。旧版本曾依赖 Google Fonts，网络请求长时间等待会阻塞样式，更新到当前版本后可解决。若仍看到旧页面，可在 Cloudflare 对该主机名清理缓存，再关闭旧标签页重新打开。
 
 ### 常见问题
 
@@ -146,6 +147,8 @@ npm run build
 `npm run test:gallery` 使用浏览器模拟投稿和媒体响应，验证 1～9 个附件的宫格、点击打开对应图片、真实触摸左右滑动、鼠标拖动、视频混排和键盘切换，不创建真实投稿。
 
 `npm run test:dialogs` 使用模拟接口检查窗口打开与关闭、焦点恢复、保留草稿、发布中禁止关闭、预览关闭时暂停视频、减少动态效果与后台删除确认，不修改真实数据。
+
+`npm run test:styles` 让所有外部服务的请求保持等待，检查手机和电脑端首页、后台样式仍能加载，双列布局、发布按钮和完整图片宫格正常，且没有发出第三方资源请求；不修改真实数据。
 
 仓库提供 [GitHub Actions 检查模板](docs/github-actions-ci.yml)。当前推送凭据不包含 workflow 权限，因此未直接启用；需要时将该文件复制到 `.github/workflows/ci.yml` 并使用有 workflow 权限的凭据推送，即可自动执行格式检查、后端测试与构建。Cloudflare Pages 构建不依赖此模板。
 
