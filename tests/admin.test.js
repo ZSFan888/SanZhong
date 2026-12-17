@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs/promises";
 import worker from "../worker/index.js";
 import { ensureDatabase } from "../worker/database.js";
+import { createGateway } from "../esa/gateway.js";
 
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
@@ -576,6 +577,83 @@ test("admin login is rate-limited and storage tests do not disclose or persist s
       (await guest("/api/admin/login", "POST", { password })).status,
       429,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test("ESA gateway keeps real backend admin sessions, settings and anonymous publishing working", async () => {
+  const f = fixture();
+  try {
+    await f.client()("/api/setup", "POST", { password });
+    const publicOrigin = "https://esa.test";
+    const gateway = createGateway({
+      backendOrigin: "https://site.test",
+      fetch: (url, options) =>
+        worker.fetch(new Request(url, options), f.env, { waitUntil() {} }),
+    });
+    function client() {
+      const cookies = new Map();
+      return async (path, method = "GET", body) => {
+        const response = await gateway.fetch(
+          new Request(publicOrigin + path, {
+            method,
+            headers: {
+              "X-SanZhong": "1",
+              Origin: publicOrigin,
+              "Content-Type": "application/json",
+              Cookie: [...cookies]
+                .map(([key, value]) => `${key}=${value}`)
+                .join("; "),
+            },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+        );
+        for (const cookie of response.headers.getSetCookie()) {
+          const pair = cookie.split(";")[0];
+          const index = pair.indexOf("=");
+          cookies.set(pair.slice(0, index), pair.slice(index + 1));
+        }
+        return response;
+      };
+    }
+    const admin = client(),
+      guest = client();
+    assert.equal(
+      (await admin("/api/admin/login", "POST", { password })).status,
+      200,
+    );
+    assert.equal(
+      (
+        await admin("/api/admin/settings", "PUT", {
+          announcement: "通过 ESA 保存",
+          storageProvider: "r2",
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (await (await guest("/api/config")).json()).announcement,
+      "通过 ESA 保存",
+    );
+    assert.equal((await guest("/api/admin/settings")).status, 401);
+    assert.equal(
+      (
+        await guest("/api/memories", "POST", {
+          id: crypto.randomUUID(),
+          nickname: "ESA 同学",
+          text: "留言正常",
+          mediaIds: [],
+        })
+      ).status,
+      201,
+    );
+    assert.equal(
+      (await (await admin("/api/memories")).json()).posts[0].text,
+      "留言正常",
+    );
+    assert.equal((await admin("/api/admin/logout", "POST")).status, 200);
+    assert.equal((await admin("/api/admin/settings")).status, 401);
   } finally {
     f.close();
   }

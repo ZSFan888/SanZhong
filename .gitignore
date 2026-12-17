@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-esa/
+.esa/
 .DS_Store
 *.local
 preview-*.png

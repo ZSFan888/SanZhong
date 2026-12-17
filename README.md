@@ -4,6 +4,8 @@
 
 留言及附件信息保存在 Cloudflare D1，图片和视频可选择 **R2 或 WebDAV**，不同同学、浏览器和设备看到同一面回忆墙。使用 WebDAV 时无需 R2。首次部署从空白纪念册开始，没有虚构投稿。
 
+部署教程：[Cloudflare Pages](#部署到-cloudflare-pages全程网页操作) · [阿里云 ESA Pages](docs/esa-pages.md)。ESA 已有专用构建与同域接口函数，页面和静态资源走 ESA，数据与文件继续使用原 Cloudflare 后端。
+
 ## 网站管理与自动初始化
 
 首次打开首页会自动创建数据表、补齐数据库版本，并进入初始化页面。设置管理密码后，所有应用配置都在网站的 **管理后台** 修改，保存后立即生效，不需要逐个添加 Cloudflare 环境变量或重新部署。
@@ -118,6 +120,18 @@ Cloudflare → **Workers & Pages → Create application → Continue to Pages / 
 
 WebDAV 账号和密码与其他站点设置保存在 D1。请限制 Cloudflare / D1 账号的访问权限并备份配置；本版没有额外的应用层密钥加密，管理密码单独使用不可逆哈希。
 
+## 部署到阿里云 ESA Pages
+
+完整步骤见 **[阿里云 ESA Pages 部署教程](docs/esa-pages.md)**，包含 GitHub 导入、构建选项、后端地址、域名与证书、缓存、后台验收及常见故障处理。
+
+1. 保留正常运行的 Cloudflare Pages 后端及原 D1、R2 / WebDAV，记录生产 `*.pages.dev` 根地址。
+2. 在 ESA **边缘计算和 AI → 函数和 Pages** 导入本仓库，生产分支选择 `main`，Node.js 选择 22。
+3. 添加一个构建变量 `SANZHONG_BACKEND_ORIGIN`，值为原 `https://你的项目.pages.dev`，不要填切到 ESA 后的访问域名。
+4. 仓库 `esa.jsonc` 已指定安装 `npm ci`、构建 `npm run build:esa`、静态目录 `./dist-esa` 和函数入口 `./.esa/entry.js`；构建成功后绑定自定义域名并配置 HTTPS。
+5. 使用原管理密码登录 ESA 域名的 `/admin`，检查文字发布、上传、视频和后台设置。
+
+这是 **ESA 页面 + Cloudflare 后端** 的部署方式，不能删除 Cloudflare 项目；不需要在 ESA 添加 D1 ID、R2 凭据或 WebDAV 密码。公告、备案和业务设置仍在网站后台管理。静态资源可使用 ESA 网络，动态接口与媒体仍涉及回源，请按教程验证实际速度及平台上传限制。
+
 ## 投稿管理
 
 登录 `/admin` 后，在“投稿管理”查看文字和附件、删除不需要的投稿。删除会同时删除对应存储文件。管理操作使用后台登录 Cookie，不再使用 `ADMIN_TOKEN`。
@@ -155,6 +169,8 @@ npm run build
 `npm run test:styles` 让所有外部服务的请求保持等待，检查手机和电脑端首页、后台样式仍能加载，双列布局、发布按钮和完整图片宫格正常，且没有发出第三方资源请求；不修改真实数据。
 
 `npm run test:features` 使用模拟接口检查公告编辑与开关、备案链接和 Logo、长留言折叠、详情及其图片查看器、设备信息、无白边宫格和 0.3 秒且不重叠的延迟测量；不修改真实数据。
+
+`npm test` 同时覆盖 ESA 接口函数的同源校验、Cookie、上传流、视频范围请求，以及通过该函数访问真实 SQLite 后端的登录、设置保存和留言发布。`SANZHONG_BACKEND_ORIGIN=https://你的项目.pages.dev npm run build:esa` 可构建 ESA 产物；Windows PowerShell 先设置 `$env:SANZHONG_BACKEND_ORIGIN='https://你的项目.pages.dev'`，再运行 `npm run build:esa`。这些检查不代表已完成 ESA 线上部署。
 
 仓库提供 [GitHub Actions 检查模板](docs/github-actions-ci.yml)。当前推送凭据不包含 workflow 权限，因此未直接启用；需要时将该文件复制到 `.github/workflows/ci.yml` 并使用有 workflow 权限的凭据推送，即可自动执行格式检查、后端测试与构建。Cloudflare Pages 构建不依赖此模板。
 

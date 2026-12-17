@@ -1,0 +1,11 @@
+{
+  "name": "sanzhong",
+  "entry": "./.esa/entry.js",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build:esa",
+  "edgeFunctionFirst": ["/api/*", "/media/*"],
+  "assets": {
+    "directory": "./dist-esa",
+    "htmlHandling": "autoTrailingSlash",
+  },
+}
