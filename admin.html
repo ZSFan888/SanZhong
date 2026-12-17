@@ -66,6 +66,115 @@
             </div>
           </section>
           <section class="panel">
+            <h2>外观与显示</h2>
+            <div class="field-grid">
+              <div>
+                <label for="accent-theme">主题颜色</label
+                ><select id="accent-theme">
+                  <option value="ocean">雾蓝</option>
+                  <option value="lilac">浅紫</option>
+                  <option value="peach">蜜桃</option>
+                  <option value="mint">薄荷</option>
+                </select>
+              </div>
+              <div>
+                <label for="default-sort">默认排序</label
+                ><select id="default-sort">
+                  <option value="newest">最新发布</option>
+                  <option value="oldest">最早发布</option>
+                  <option value="liked">最多喜欢</option>
+                </select>
+              </div>
+              <div>
+                <label for="glass-opacity">玻璃不透明度（40～90%）</label
+                ><input
+                  id="glass-opacity"
+                  type="number"
+                  min="40"
+                  max="90"
+                  required
+                />
+              </div>
+              <div>
+                <label for="glass-blur">玻璃背景模糊（0～32px）</label
+                ><input
+                  id="glass-blur"
+                  type="number"
+                  min="0"
+                  max="32"
+                  required
+                />
+              </div>
+              <div>
+                <label for="desktop-columns">电脑端列数</label
+                ><select id="desktop-columns">
+                  <option value="2">2 列</option>
+                  <option value="3">3 列</option>
+                  <option value="4">4 列</option>
+                </select>
+              </div>
+              <div>
+                <label for="mobile-columns">手机端列数</label
+                ><select id="mobile-columns">
+                  <option value="1">1 列</option>
+                  <option value="2">2 列</option>
+                </select>
+              </div>
+              <div>
+                <label for="page-size">每页投稿数</label
+                ><input
+                  id="page-size"
+                  type="number"
+                  min="12"
+                  max="48"
+                  required
+                />
+              </div>
+            </div>
+            <label for="announcement">首页公告</label
+            ><textarea
+              id="announcement"
+              rows="2"
+              maxlength="300"
+              placeholder="留空不显示"
+            ></textarea>
+            <label for="footer-text">页脚文案</label
+            ><textarea id="footer-text" rows="2" maxlength="200"></textarea>
+            <div class="toggle-grid">
+              <label
+                ><input
+                  type="checkbox"
+                  id="animations-enabled"
+                />过渡与加载动画</label
+              ><label
+                ><input type="checkbox" id="show-dates" />显示发布时间</label
+              ><label><input type="checkbox" id="show-likes" />启用点赞</label
+              ><label><input type="checkbox" id="show-footer" />显示页脚</label>
+            </div>
+          </section>
+          <section class="panel">
+            <h2>发布规则</h2>
+            <div class="toggle-grid">
+              <label
+                ><input
+                  type="checkbox"
+                  id="publishing-enabled"
+                />允许发布</label
+              ><label><input type="checkbox" id="allow-images" />允许图片</label
+              ><label
+                ><input type="checkbox" id="allow-videos" />允许视频</label
+              >
+            </div>
+            <label for="max-text-length">留言字数上限</label
+            ><input
+              id="max-text-length"
+              type="number"
+              min="1"
+              max="2000"
+              required
+            />
+          </section>
+          <section class="panel">
             <h2>文件存储</h2>
             <label for="storage-provider">存储方式</label
             ><select id="storage-provider">
@@ -212,6 +321,7 @@
         </section>
       </div>
     </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/admin.js"></script>
   </body>
 </html>

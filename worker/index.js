@@ -1,7 +1,5 @@
 import {
-  MAX_TEXT_LENGTH,
   MAX_NICKNAME_LENGTH,
-  PAGE_SIZE,
   MEDIA_TYPES,
   matchesSignature,
 } from "../shared/limits.js";
@@ -171,12 +169,20 @@ async function cleanup(env) {
 }
 
 async function upload(request, env, ctx, url) {
+  assert(env.SITE_CONFIG.publishingEnabled, 403, "发布已暂停。");
   const storage = createStorage(env);
   const mime = request.headers.get("Content-Type")?.split(";")[0].toLowerCase();
   assert(
     MEDIA_TYPES[mime],
     415,
     "支持 JPG、PNG、GIF、WebP、AVIF 图片和 MP4、WebM、MOV 视频。",
+  );
+  assert(
+    MEDIA_TYPES[mime] === "image"
+      ? env.SITE_CONFIG.allowImages
+      : env.SITE_CONFIG.allowVideos,
+    403,
+    "暂不允许上传此类型文件。",
   );
   const name = (url.searchParams.get("name") || "未命名附件")
     .replace(/[\x00-\x1f\x7f]/g, "")
@@ -233,6 +239,7 @@ async function upload(request, env, ctx, url) {
 }
 
 async function publish(request, env) {
+  assert(env.SITE_CONFIG.publishingEnabled, 403, "发布已暂停。");
   const body = await bodyJson(request);
   const nickname =
     typeof body.nickname === "string" ? body.nickname.trim() : "";
@@ -244,7 +251,11 @@ async function publish(request, env) {
     400,
     "昵称需要 1～20 个字。",
   );
-  assert([...text].length <= MAX_TEXT_LENGTH, 400, "文字最多 2000 个字。");
+  assert(
+    [...text].length <= env.SITE_CONFIG.maxTextLength,
+    400,
+    `留言最多 ${env.SITE_CONFIG.maxTextLength} 个字。`,
+  );
   assert(
     Array.isArray(ids) &&
       ids.length <= env.SITE_CONFIG.maxAttachments &&
@@ -285,6 +296,15 @@ async function publish(request, env) {
     400,
     "部分附件已过期或不可用，请移除后重新添加。",
   );
+  assert(
+    uploaded.every((file) =>
+      MEDIA_TYPES[file.mime] === "image"
+        ? env.SITE_CONFIG.allowImages
+        : env.SITE_CONFIG.allowVideos,
+    ),
+    403,
+    "附件包含当前不允许发布的类型。",
+  );
   const colors = ["green", "peach", "blue", "yellow", "purple"];
   const conditions = ids.length
     ? ` AND (SELECT COUNT(*) FROM media WHERE id IN (${ids.map(() => "?").join(",")}) AND owner_id = ? AND post_id IS NULL) = ?`
@@ -317,7 +337,8 @@ async function publish(request, env) {
 
 async function list(request, env, url) {
   const type = url.searchParams.get("type") || "all";
-  const sort = url.searchParams.get("sort") || "newest";
+  const sort = url.searchParams.get("sort") || env.SITE_CONFIG.defaultSort;
+  const pageSize = env.SITE_CONFIG.pageSize;
   assert(
     ["all", "image", "video", "text"].includes(type) &&
       ["newest", "oldest", "liked"].includes(sort),
@@ -364,11 +385,11 @@ async function list(request, env, url) {
   const [query, total] = await env.DB.batch([
     env.DB.prepare(
       `SELECT id,nickname,text,color,created_at,likes,EXISTS(SELECT 1 FROM likes WHERE post_id = memories.id AND session_id = ?) AS liked FROM memories${where} ORDER BY ${score} ${order},id ${order} LIMIT ?`,
-    ).bind(owner, ...args, PAGE_SIZE + 1),
+    ).bind(owner, ...args, pageSize + 1),
     env.DB.prepare("SELECT COUNT(*) AS count FROM memories"),
   ]);
-  const more = query.results.length > PAGE_SIZE;
-  const rows = query.results.slice(0, PAGE_SIZE);
+  const more = query.results.length > pageSize;
+  const rows = query.results.slice(0, pageSize);
   const media = rows.length
     ? (
         await env.DB.prepare(
@@ -409,6 +430,7 @@ async function list(request, env, url) {
 }
 
 async function like(request, env, id) {
+  assert(env.SITE_CONFIG.showLikes, 403, "点赞功能已关闭。");
   assert(UUID.test(id), 404, "这条回忆不存在。");
   const body = await bodyJson(request, 256);
   assert(typeof body.liked === "boolean", 400, "喜欢状态不正确。");

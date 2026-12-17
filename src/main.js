@@ -1,4 +1,5 @@
 import { requestJson, uploadFile } from "./api.js";
+import { notify as toast, busyButton, applyAppearance } from "./ui.js";
 import {
   MAX_FILE_SIZE,
   MAX_ATTACHMENTS,
@@ -69,14 +70,25 @@ let pendingFingerprint = "";
 const uploadedFiles = new Map();
 let selectedFiles = [];
 let mediaUrls = [];
-let filter = "all";
 let sort = "newest";
 let lightboxItems = [];
 let lightboxIndex = 0;
 let lightboxAuthor = "";
-let toastTimeout;
+let siteConfig = {
+  showDates: true,
+  showLikes: true,
+  publishingEnabled: true,
+  allowImages: true,
+  allowVideos: true,
+};
 let maxFileSize = MAX_FILE_SIZE,
   maxAttachments = MAX_ATTACHMENTS;
+const cardLayoutObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) {
+    const rows = Math.ceil((target.offsetHeight + 24) / 4);
+    target.style.gridRowEnd = `span ${rows}`;
+  }
+});
 function escapeHtml(value) {
   return String(value).replace(
     /[&<>"']/g,
@@ -100,37 +112,56 @@ function dateLabel(post) {
 }
 
 function renderCards() {
+  cardLayoutObserver.disconnect();
   document.querySelector("#memory-count").textContent = totalCount;
   if (!posts.length) {
-    grid.innerHTML =
-      '<div class="empty-state"><span class="empty-flower">✳</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p><button class="button button-primary" data-empty-publish>发布</button></div>';
+    grid.innerHTML = `<div class="empty-state"><span class="empty-flower">✧</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p>${siteConfig.publishingEnabled ? '<button class="button button-primary" data-empty-publish>发布</button>' : ""}</div>`;
     return;
   }
   grid.innerHTML = posts
     .map((post, index) => {
-      const first = post.media[0];
       const liked = post.liked;
       const name = escapeHtml(post.nickname);
       const textOnly = !post.media.length;
-      const mediaMarkup = !first
-        ? ""
-        : `<div class="card-media ${post.layout || ""}" role="button" tabindex="0" data-view="${post.id}" aria-label="查看${name}的${first.type === "video" ? "视频" : "照片"}">${first.type === "video" ? `<video src="${escapeHtml(first.url)}#t=0.1" ${first.poster ? `poster="${escapeHtml(first.poster)}"` : ""} preload="metadata" muted playsinline aria-label="${name}分享的视频预览"></video><span class="video-play">${icon("play")}</span><span class="video-length">一段小美好</span>` : `<img src="${escapeHtml(first.url)}" alt="${name}分享的回忆照片" loading="lazy" />`}${post.media.length > 1 ? `<span class="media-count">${icon("image")} ${post.media.length} 个片段</span>` : ""}</div>`;
-      return `<article class="memory-card ${textOnly ? `text-card ${post.note || ""}` : ""}" style="animation-delay:${Math.min(index * 35, 210)}ms">${mediaMarkup}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong><time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time></div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text">${escapeHtml(post.text)}</p>` : ""}<div class="card-footer"><span class="card-tag">${post.media.length ? `${post.media.length} 个回忆片段` : "留在这里的话"}</span><button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button></div></div></article>`;
+      const mediaMarkup = post.media
+        .map(
+          (item, mediaIndex) =>
+            `<div class="card-media is-loading" role="button" tabindex="0" data-view="${post.id}" data-media-index="${mediaIndex}" aria-label="查看${name}的第 ${mediaIndex + 1} 个片段"><span class="media-loader spinner" aria-hidden="true"></span>${item.type === "video" ? `<video src="${escapeHtml(item.url)}#t=0.1" preload="metadata" muted playsinline aria-label="${name}的视频"></video><span class="video-play">${icon("play")}</span><span class="media-kind">${icon("video")} 视频</span>` : `<img src="${escapeHtml(item.url)}" alt="${name}分享的第 ${mediaIndex + 1} 张照片" loading="lazy" />`}</div>`,
+        )
+        .join("");
+      return `<article class="memory-card ${textOnly ? "text-card" : ""}" style="animation-delay:${Math.min(index * 45, 270)}ms">${mediaMarkup}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong>${siteConfig.showDates ? `<time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time>` : ""}</div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text">${escapeHtml(post.text)}</p>` : ""}<div class="card-footer"><span class="card-tag">${post.media.length ? `${post.media.length} 个回忆片段` : "留在这里的话"}</span>${siteConfig.showLikes ? `<button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button>` : ""}</div></div></article>`;
     })
     .join("");
-}
-
-function toast(message) {
-  clearTimeout(toastTimeout);
-  document.querySelector("#toast-text").textContent = message;
-  document.querySelector("#toast").classList.add("show");
-  toastTimeout = setTimeout(
-    () => document.querySelector("#toast").classList.remove("show"),
-    3600,
-  );
+  grid
+    .querySelectorAll(".memory-card")
+    .forEach((card) => cardLayoutObserver.observe(card));
+  grid
+    .querySelectorAll(".card-media img,.card-media video")
+    .forEach((media) => {
+      const ready = () => media.parentElement.classList.remove("is-loading");
+      const failed = () => {
+        ready();
+        media.parentElement.classList.add("media-error");
+        media.parentElement.setAttribute("aria-label", "加载失败，点击重试");
+      };
+      media.addEventListener(
+        media.tagName === "IMG" ? "load" : "loadedmetadata",
+        ready,
+        { once: true },
+      );
+      media.addEventListener("error", failed, { once: true });
+      if (media.tagName === "IMG" && media.complete) {
+        if (media.naturalWidth) ready();
+        else failed();
+      } else if (media.tagName === "VIDEO" && media.readyState >= 1) ready();
+    });
 }
 
 function openComposer() {
+  if (!siteConfig.publishingEnabled) {
+    toast("发布已暂停。");
+    return;
+  }
   try {
     nicknameInput.value = localStorage.getItem("our-year-nickname") || "";
   } catch {
@@ -208,6 +239,11 @@ function addFiles(files) {
       messages.push(
         "支持 JPG、PNG、GIF、WebP、AVIF 图片和 MP4、WebM、MOV 视频。",
       );
+      continue;
+    }
+    const type = MEDIA_TYPES[mediaType(file)];
+    if (type === "image" ? !siteConfig.allowImages : !siteConfig.allowVideos) {
+      messages.push("暂不允许添加此类型文件。");
       continue;
     }
     if (file.size > maxFileSize) {
@@ -291,6 +327,7 @@ form.addEventListener("submit", async (event) => {
   const controls = [...form.querySelectorAll("input,textarea,button")];
   controls.forEach((control) => (control.disabled = true));
   const submit = document.querySelector("#submit-memory");
+  busyButton(submit, "发布中");
   const progress = document.querySelector("#upload-progress");
   const progressLabel = document.querySelector("#upload-progress-label");
   progress.hidden = false;
@@ -300,7 +337,6 @@ form.addEventListener("submit", async (event) => {
   try {
     const mediaIds = [];
     for (const [index, file] of selectedFiles.entries()) {
-      submit.textContent = "正在上传…";
       progressLabel.textContent = `正在上传第 ${index + 1} / ${selectedFiles.length} 个附件`;
       let uploaded = uploadedFiles.get(file);
       if (!uploaded) {
@@ -317,7 +353,6 @@ form.addEventListener("submit", async (event) => {
         : 100;
       mediaIds.push(uploaded.id);
     }
-    submit.textContent = "正在发布…";
     progressLabel.textContent = "正在保存这段回忆…";
     await requestJson("/api/memories", {
       method: "POST",
@@ -333,10 +368,7 @@ form.addEventListener("submit", async (event) => {
     pendingPostId = null;
     pendingFingerprint = "";
     renderAttachments();
-    filter = "all";
-    sort = "newest";
-    document.querySelector("#sort-order").value = sort;
-    updateFilterButtons();
+    sort = siteConfig.defaultSort || "newest";
     submitting = false;
     composer.close();
     document.querySelector("#memories").scrollIntoView({ behavior: "smooth" });
@@ -351,30 +383,10 @@ form.addEventListener("submit", async (event) => {
     progress.value = 0;
     progressLabel.textContent = "";
     submit.textContent = "发布";
+    submit.removeAttribute("aria-busy");
   }
 });
 
-function updateFilterButtons() {
-  document.querySelectorAll("[data-filter]").forEach((button) => {
-    const active = button.dataset.filter === filter;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
-  });
-}
-function setFilter(value) {
-  filter = value;
-  updateFilterButtons();
-  loadPosts();
-}
-document
-  .querySelectorAll("[data-filter]")
-  .forEach((button) =>
-    button.addEventListener("click", () => setFilter(button.dataset.filter)),
-  );
-document.querySelector("#sort-order").addEventListener("change", (event) => {
-  sort = event.target.value;
-  loadPosts();
-});
 document
   .querySelector("#load-more")
   .addEventListener("click", () => loadPosts(true));
@@ -391,10 +403,10 @@ async function loadPosts(append = false) {
   document.querySelector("#feed-error").hidden = true;
   if (!append) {
     posts = [];
-    grid.innerHTML = '<p class="empty-state">正在翻开我们的回忆…</p>';
+    grid.innerHTML = `<div class="loading-label"><span class="spinner"></span>正在加载回忆</div>${Array.from({ length: 4 }, (_, i) => `<div class="skeleton-card" aria-hidden="true"><div class="skeleton-image" style="height:${180 + (i % 2) * 70}px"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>`).join("")}`;
   }
   try {
-    const params = new URLSearchParams({ type: filter, sort });
+    const params = new URLSearchParams({ sort });
     if (append) params.set("cursor", nextCursor);
     const result = await requestJson("/api/memories?" + params);
     if (version !== loadVersion) return;
@@ -449,7 +461,28 @@ grid.addEventListener("click", async (event) => {
     return;
   }
   const media = event.target.closest("[data-view]");
-  if (media) openLightbox(media.dataset.view);
+  if (media) {
+    if (media.classList.contains("media-error")) {
+      const content = media.querySelector("img,video");
+      media.classList.remove("media-error");
+      media.classList.add("is-loading");
+      content.addEventListener(
+        content.tagName === "IMG" ? "load" : "loadedmetadata",
+        () => media.classList.remove("is-loading"),
+        { once: true },
+      );
+      content.addEventListener(
+        "error",
+        () => {
+          media.classList.remove("is-loading");
+          media.classList.add("media-error");
+        },
+        { once: true },
+      );
+      if (content.tagName === "IMG") content.src = content.src;
+      else content.load();
+    } else openLightbox(media.dataset.view, Number(media.dataset.mediaIndex));
+  }
 });
 grid.addEventListener("keydown", (event) => {
   if (
@@ -457,16 +490,19 @@ grid.addEventListener("keydown", (event) => {
     event.target.matches("[data-view]")
   ) {
     event.preventDefault();
-    openLightbox(event.target.dataset.view);
+    openLightbox(
+      event.target.dataset.view,
+      Number(event.target.dataset.mediaIndex),
+    );
   }
 });
 
-function openLightbox(id) {
+function openLightbox(id, mediaIndex = 0) {
   const post = posts.find((item) => item.id === id);
   if (!post) return;
   lightboxItems = post.media;
   lightboxAuthor = post.nickname;
-  lightboxIndex = 0;
+  lightboxIndex = mediaIndex;
   renderLightbox();
   lightbox.showModal();
   document.body.classList.add("dialog-open");
@@ -516,13 +552,30 @@ lightbox.addEventListener("keydown", (event) => {
 
 try {
   const config = await requestJson("/api/config");
-  if (!config.initialized) location.replace("/admin.html");
+  if (!config.initialized) location.replace("/admin");
   else {
+    siteConfig = config;
+    applyAppearance(config);
+    sort = config.defaultSort || "newest";
     maxFileSize = config.maxFileSize;
     maxAttachments = config.maxAttachments;
     document.title = config.siteTitle;
     document.querySelector("#wall-title").textContent = config.wallTitle;
     document.querySelector(".footer-brand").textContent = config.siteTitle;
+    document.querySelector("#footer-text").textContent = config.footerText;
+    document.querySelector(".site-footer").hidden = !config.showFooter;
+    document.querySelector("#announcement").textContent = config.announcement;
+    document.querySelector("#announcement").hidden = !config.announcement;
+    document
+      .querySelectorAll("[data-open-composer]")
+      .forEach((button) => (button.hidden = !config.publishingEnabled));
+    document.querySelector("#wall-subtitle").textContent =
+      config.publishingEnabled
+        ? "把照片、片段和想说的话，留在这里。"
+        : "发布暂时暂停，回忆一直都在。";
+    textInput.maxLength = config.maxTextLength;
+    document.querySelector("#upload-area").hidden =
+      !config.allowImages && !config.allowVideos;
     document.querySelector("#upload-hint").textContent =
       `最多 ${maxAttachments} 个，每个 ${maxFileSize / 1024 / 1024} MB`;
     await loadPosts();

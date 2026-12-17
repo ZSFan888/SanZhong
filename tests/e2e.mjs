@@ -71,6 +71,14 @@ try {
   const card = a.locator(".memory-card").first();
   check((await card.locator(".card-text").textContent()).includes("<img"));
   check((await card.locator("img").count()) === 1);
+  await card.locator("img").evaluate((image) =>
+    image.complete
+      ? Promise.resolve()
+      : new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = reject;
+        }),
+  );
   check(
     await card
       .locator("img")
@@ -104,10 +112,11 @@ try {
   const plus = await b.locator(".mobile-publish").boundingBox();
   check(plus.width === 46 && Math.abs(plus.x + plus.width / 2 - 195) < 1);
   check(
-    (await b
+    await b
       .locator(".mobile-publish")
-      .evaluate((button) => getComputedStyle(button).backgroundColor)) ===
-      "rgb(189, 128, 93)",
+      .evaluate((button) =>
+        getComputedStyle(button).backdropFilter.includes("blur"),
+      ),
   );
   await a.locator(".like-button").first().click();
   await a.waitForFunction(
@@ -129,8 +138,7 @@ try {
     (await b.locator(".like-button").first().getAttribute("aria-pressed")) ===
       "false",
   );
-  await a.locator("[data-view]").first().click();
-  await a.locator(".lightbox-next").click();
+  await a.locator('[data-media-index="1"]').first().click();
   await a.locator("#lightbox-content video").evaluate((video) => video.play());
   check(
     await a
@@ -141,11 +149,10 @@ try {
   await a.waitForFunction(
     () => !document.querySelector("#lightbox-content video"),
   );
-  await b.locator('[data-filter="video"]').click();
-  await b.waitForFunction(
-    () => document.querySelectorAll(".memory-card").length > 0,
+  check(
+    (await b.locator('[data-filter],#sort-order,a[href*="admin"]').count()) ===
+      0,
   );
-  check((await b.locator(".memory-card").count()) >= 1);
   await b.locator(".mobile-publish").click();
   await b.locator("#nickname").fill("手机同学");
   await b.locator("#memory-text").fill("以后也要常联系！");

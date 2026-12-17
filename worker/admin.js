@@ -17,6 +17,23 @@ export const DEFAULT_CONFIG = {
   uploadsPer10Min: 600,
   uploadMiBPerDay: 2048,
   likesPerMinute: 120,
+  announcement: "",
+  footerText: "我们各自向前，也永远是我们。",
+  accentTheme: "ocean",
+  glassOpacity: 66,
+  glassBlur: 24,
+  desktopColumns: 3,
+  mobileColumns: 1,
+  animationsEnabled: true,
+  showDates: true,
+  showLikes: true,
+  showFooter: true,
+  publishingEnabled: true,
+  allowImages: true,
+  allowVideos: true,
+  maxTextLength: 2000,
+  pageSize: 24,
+  defaultSort: "newest",
 };
 export class AdminError extends Error {
   constructor(status, message) {
@@ -116,6 +133,7 @@ export async function requireAdmin(request, env) {
   assert(await adminIdentity(request, env), 401, "请先登录管理后台。");
 }
 export function runtimeEnv(env, config) {
+  config = { ...DEFAULT_CONFIG, ...config };
   return {
     ...env,
     STORAGE_PROVIDER: config.storageProvider,
@@ -138,14 +156,36 @@ export function legacyConfig(env) {
   };
 }
 export function publicConfig(config) {
+  config = { ...DEFAULT_CONFIG, ...config };
   return {
     siteTitle: config.siteTitle,
     wallTitle: config.wallTitle,
     maxFileSize: config.maxFileMiB * 1024 * 1024,
     maxAttachments: config.maxAttachments,
+    ...Object.fromEntries(
+      [
+        "announcement",
+        "footerText",
+        "accentTheme",
+        "glassOpacity",
+        "glassBlur",
+        "desktopColumns",
+        "mobileColumns",
+        "animationsEnabled",
+        "showDates",
+        "showLikes",
+        "showFooter",
+        "publishingEnabled",
+        "allowImages",
+        "allowVideos",
+        "maxTextLength",
+        "defaultSort",
+      ].map((key) => [key, config[key]]),
+    ),
   };
 }
 function editable(config, env) {
+  config = { ...DEFAULT_CONFIG, ...config };
   const { webdavPassword, ...safe } = config;
   return {
     ...safe,
@@ -159,13 +199,17 @@ function validateConfig(body, previous, env) {
     400,
     "配置格式不正确。",
   );
-  const result = { ...previous };
+  const result = { ...DEFAULT_CONFIG, ...previous };
   for (const key of [
     "siteTitle",
     "wallTitle",
     "storageProvider",
     "webdavUrl",
     "webdavUsername",
+    "announcement",
+    "footerText",
+    "accentTheme",
+    "defaultSort",
   ]) {
     if (body[key] !== undefined) {
       assert(typeof body[key] === "string", 400, "配置格式不正确。");
@@ -194,6 +238,35 @@ function validateConfig(body, previous, env) {
     400,
     "WebDAV 配置过长。",
   );
+  assert(
+    result.announcement.length <= 300 && result.footerText.length <= 200,
+    400,
+    "公告最多 300 字，页脚最多 200 字。",
+  );
+  assert(
+    ["ocean", "lilac", "peach", "mint"].includes(result.accentTheme),
+    400,
+    "主题颜色不正确。",
+  );
+  assert(
+    ["newest", "oldest", "liked"].includes(result.defaultSort),
+    400,
+    "默认排序不正确。",
+  );
+  for (const key of [
+    "animationsEnabled",
+    "showDates",
+    "showLikes",
+    "showFooter",
+    "publishingEnabled",
+    "allowImages",
+    "allowVideos",
+  ]) {
+    if (body[key] !== undefined) {
+      assert(typeof body[key] === "boolean", 400, "开关配置格式不正确。");
+      result[key] = body[key];
+    }
+  }
   const ranges = {
     maxFileMiB: [1, 30],
     maxAttachments: [1, 9],
@@ -201,6 +274,12 @@ function validateConfig(body, previous, env) {
     uploadsPer10Min: [1, 10000],
     uploadMiBPerDay: [1, 102400],
     likesPerMinute: [1, 10000],
+    glassOpacity: [40, 90],
+    glassBlur: [0, 32],
+    desktopColumns: [2, 4],
+    mobileColumns: [1, 2],
+    maxTextLength: [1, 2000],
+    pageSize: [12, 48],
   };
   for (const [key, [min, max]] of Object.entries(ranges))
     if (body[key] !== undefined) {

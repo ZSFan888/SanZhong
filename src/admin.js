@@ -1,4 +1,5 @@
 import { requestJson } from "./api.js";
+import { notify, busyButton, applyAppearance } from "./ui.js";
 const $ = (selector) => document.querySelector(selector);
 const fieldMap = {
   siteTitle: "site-title",
@@ -13,6 +14,23 @@ const fieldMap = {
   uploadsPer10Min: "uploads-limit",
   uploadMiBPerDay: "daily-limit",
   likesPerMinute: "likes-limit",
+  announcement: "announcement",
+  footerText: "footer-text",
+  accentTheme: "accent-theme",
+  defaultSort: "default-sort",
+  glassOpacity: "glass-opacity",
+  glassBlur: "glass-blur",
+  desktopColumns: "desktop-columns",
+  mobileColumns: "mobile-columns",
+  pageSize: "page-size",
+  maxTextLength: "max-text-length",
+  animationsEnabled: "animations-enabled",
+  showDates: "show-dates",
+  showLikes: "show-likes",
+  showFooter: "show-footer",
+  publishingEnabled: "publishing-enabled",
+  allowImages: "allow-images",
+  allowVideos: "allow-videos",
 };
 const numbers = new Set([
   "maxFileMiB",
@@ -21,6 +39,21 @@ const numbers = new Set([
   "uploadsPer10Min",
   "uploadMiBPerDay",
   "likesPerMinute",
+  "glassOpacity",
+  "glassBlur",
+  "desktopColumns",
+  "mobileColumns",
+  "pageSize",
+  "maxTextLength",
+]);
+const switches = new Set([
+  "animationsEnabled",
+  "showDates",
+  "showLikes",
+  "showFooter",
+  "publishingEnabled",
+  "allowImages",
+  "allowVideos",
 ]);
 let initialized = false,
   nextCursor = null,
@@ -29,13 +62,17 @@ function status(text) {
   $("#status").textContent = text;
 }
 async function action(button, fn) {
+  const original = button.textContent;
   button.disabled = true;
+  busyButton(button, original);
   try {
     await fn();
   } catch (error) {
     status(error.message);
   } finally {
     button.disabled = false;
+    button.textContent = original;
+    button.removeAttribute("aria-busy");
   }
 }
 function toggleStorage() {
@@ -48,14 +85,21 @@ function config() {
   return Object.fromEntries(
     Object.entries(fieldMap).map(([key, id]) => [
       key,
-      numbers.has(key) ? Number($("#" + id).value) : $("#" + id).value,
+      switches.has(key)
+        ? $("#" + id).checked
+        : numbers.has(key)
+          ? Number($("#" + id).value)
+          : $("#" + id).value,
     ]),
   );
 }
 function populate(value) {
   settings = value;
-  for (const [key, id] of Object.entries(fieldMap))
-    $("#" + id).value = key === "webdavPassword" ? "" : value[key];
+  for (const [key, id] of Object.entries(fieldMap)) {
+    if (switches.has(key)) $("#" + id).checked = value[key];
+    else $("#" + id).value = key === "webdavPassword" ? "" : value[key];
+  }
+  applyAppearance(value);
   $("#webdav-password").placeholder = value.webdavPasswordSet
     ? "已保存，留空不修改"
     : "未设置";
@@ -112,7 +156,8 @@ $("#settings-form").addEventListener("submit", (event) => {
         body: JSON.stringify(config()),
       }),
     );
-    status("设置已保存。");
+    status("");
+    notify("设置已保存");
   });
 });
 $("#test-storage").addEventListener("click", () =>
@@ -149,7 +194,8 @@ $("#password-form").addEventListener("submit", (event) => {
       }),
     });
     $("#password-form").reset();
-    status("管理密码已修改，其他登录已退出。");
+    status("");
+    notify("管理密码已修改");
   });
 });
 function renderPost(post) {
@@ -184,7 +230,8 @@ function renderPost(post) {
           method: "DELETE",
         });
         row.remove();
-        status("已删除。");
+        status("");
+        notify("已删除");
       });
   });
   row.append(content, remove);

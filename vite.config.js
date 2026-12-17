@@ -1,6 +1,18 @@
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
 export default defineConfig({
+  plugins: [
+    {
+      name: "admin-route",
+      configureServer(server) {
+        server.middlewares.use((request, _response, next) => {
+          if (request.url?.split("?")[0] === "/admin")
+            request.url = request.url.replace("/admin", "/admin.html");
+          next();
+        });
+      },
+    },
+  ],
   build: {
     rollupOptions: {
       input: {

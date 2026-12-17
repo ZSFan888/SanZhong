@@ -144,13 +144,24 @@ test("admin settings persist, mask passwords, apply limits and stay private", as
     };
     assert.equal((await a("/api/admin/settings", "PUT", settings)).status, 200);
     const publicResponse = await (await visitor("/api/config")).json();
-    assert.deepEqual(publicResponse, {
-      initialized: true,
-      siteTitle: "班级纪念册",
-      wallTitle: "我们的回忆",
-      maxFileSize: 5 * 1024 * 1024,
-      maxAttachments: 2,
-    });
+    assert.deepEqual(
+      Object.fromEntries(
+        [
+          "initialized",
+          "siteTitle",
+          "wallTitle",
+          "maxFileSize",
+          "maxAttachments",
+        ].map((key) => [key, publicResponse[key]]),
+      ),
+      {
+        initialized: true,
+        siteTitle: "班级纪念册",
+        wallTitle: "我们的回忆",
+        maxFileSize: 5 * 1024 * 1024,
+        maxAttachments: 2,
+      },
+    );
     const secret = await (await a("/api/admin/settings")).json();
     assert.equal(secret.webdavPasswordSet, true);
     assert.equal(secret.webdavPassword, undefined);
@@ -199,6 +210,94 @@ test("admin settings persist, mask passwords, apply limits and stay private", as
       ).status,
       429,
     );
+  } finally {
+    f.close();
+  }
+});
+
+test("appearance and publishing rules validate, persist, and apply on the server", async () => {
+  const f = fixture();
+  try {
+    const a = f.client(),
+      guest = f.client("guest");
+    await a("/api/setup", "POST", { password });
+    const config = {
+      storageProvider: "r2",
+      accentTheme: "lilac",
+      glassOpacity: 55,
+      glassBlur: 30,
+      mobileColumns: 2,
+      desktopColumns: 4,
+      announcement: "公告",
+      footerText: "下次见",
+      showLikes: false,
+      showDates: false,
+      showFooter: false,
+      animationsEnabled: false,
+      publishingEnabled: false,
+      pageSize: 12,
+      maxTextLength: 10,
+      allowImages: false,
+      allowVideos: false,
+    };
+    assert.equal((await a("/api/admin/settings", "PUT", config)).status, 200);
+    const shown = await (await guest("/api/config")).json();
+    assert.equal(shown.accentTheme, "lilac");
+    assert.equal(shown.publishingEnabled, false);
+    assert.equal(shown.mobileColumns, 2);
+    assert.equal(shown.webdavPassword, undefined);
+    assert.equal(
+      (
+        await guest("/api/memories", "POST", {
+          id: crypto.randomUUID(),
+          nickname: "同学",
+          text: "留言",
+          mediaIds: [],
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await guest(`/api/memories/${crypto.randomUUID()}/like`, "PUT", {
+          liked: true,
+        })
+      ).status,
+      403,
+    );
+    await a("/api/admin/settings", "PUT", { publishingEnabled: true });
+    assert.equal(
+      (
+        await guest("/api/memories", "POST", {
+          id: crypto.randomUUID(),
+          nickname: "同学",
+          text: "x".repeat(11),
+          mediaIds: [],
+        })
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await guest("/api/memories", "POST", {
+          id: crypto.randomUUID(),
+          nickname: "同学",
+          text: "短留言",
+          mediaIds: [],
+        })
+      ).status,
+      201,
+    );
+    for (const value of [
+      { accentTheme: "unknown" },
+      { glassBlur: 100 },
+      { glassOpacity: 0 },
+      { showDates: "yes" },
+      { mobileColumns: 3 },
+      { pageSize: 1 },
+      { maxTextLength: 2001 },
+    ])
+      assert.equal((await a("/api/admin/settings", "PUT", value)).status, 400);
   } finally {
     f.close();
   }

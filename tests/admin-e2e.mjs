@@ -36,7 +36,7 @@ try {
   );
   await page.locator("#save-settings").click();
   await page.waitForFunction(() =>
-    document.querySelector("#status").textContent.includes("已保存"),
+    document.querySelector("#toast").textContent.includes("已保存"),
   );
   await page.reload({ waitUntil: "networkidle" });
   await page.locator("#dashboard").waitFor({ state: "visible" });
@@ -79,7 +79,7 @@ try {
   page.on("dialog", (dialog) => dialog.accept());
   await page.locator(".delete-post").first().click();
   await page.waitForFunction(() =>
-    document.querySelector("#status").textContent.includes("已删除"),
+    document.querySelector("#toast").textContent.includes("已删除"),
   );
   await page.locator("#logout").click();
   await page.locator("#auth-panel").waitFor({ state: "visible" });

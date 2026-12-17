@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f7f8f2" />
+    <meta name="theme-color" content="#edf3fc" />
     <meta
       name="description"
       content="有些故事，换个地方继续。把照片、片段和没来得及说的话，留在我们的纪念册里。"
@@ -24,6 +24,9 @@
       >
         <div class="wall-heading">
           <div>
+            <p class="wall-kicker">
+              <span class="live-dot"></span> OUR SHARED MEMORIES
+            </p>
             <h1 id="wall-title">
               把我们，留在这里<span class="small-dot">。</span>
             </h1>
@@ -35,30 +38,13 @@
             <span data-icon="plus"></span> 发布
           </button>
         </div>
-        <div class="wall-toolbar">
-          <div class="filter-tabs" role="group" aria-label="筛选回忆类型">
-            <button class="filter active" data-filter="all" aria-pressed="true">
-              全部回忆 <span id="memory-count">0</span>
-            </button>
-            <button class="filter" data-filter="image" aria-pressed="false">
-              <span data-icon="image"></span> 照片
-            </button>
-            <button class="filter" data-filter="video" aria-pressed="false">
-              <span data-icon="video"></span> 视频
-            </button>
-            <button class="filter" data-filter="text" aria-pressed="false">
-              <span data-icon="text"></span> 文字
-            </button>
-          </div>
-          <label class="sort-control"
-            ><span data-icon="arrow-down-wide-narrow"></span
-            ><select id="sort-order" aria-label="回忆排序">
-              <option value="newest">最新留下</option>
-              <option value="oldest">最早留下</option>
-              <option value="liked">最多喜欢</option></select
-            ><span data-icon="chevron-down"></span
-          ></label>
+        <div class="wall-meta">
+          <p id="wall-subtitle">把照片、片段和想说的话，留在这里。</p>
+          <span class="memory-total"
+            ><span id="memory-count">0</span> 段回忆</span
+          >
         </div>
+        <div id="announcement" class="announcement" hidden></div>
         <div class="feed-error" id="feed-error" role="alert" hidden>
           <p id="feed-error-text"></p>
           <button id="retry-load" class="button button-primary">
@@ -75,17 +61,11 @@
           <span></span>
         </div>
       </section>
-
-      <section class="closing-note page-width">
-        <span class="closing-flower" aria-hidden="true">✳</span>
-        <p>我们各自向前，也永远是<span>我们</span>。</p>
-        <small>愿下一次见面，我们都成为了更好的自己。</small>
-      </section>
     </main>
     <footer class="site-footer page-width">
       <a class="footer-brand" href="#">那年 · 我们</a>
-      <p>把青春写成一本，没有最后一页的纪念册。</p>
-      <a href="/admin.html">管理</a>
+      <p id="footer-text">我们各自向前，也永远是我们。</p>
+      <span class="footer-symbol" aria-hidden="true">✧</span>
     </footer>
 
     <button
