@@ -1,0 +1,482 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs/promises";
+import worker from "../worker/index.js";
+import {
+  MAX_FILE_SIZE,
+  PAGE_SIZE,
+  matchesSignature,
+  mediaType,
+} from "../shared/limits.js";
+
+const schema = await fs.readFile(
+  new URL("../migrations/0001_initial.sql", import.meta.url),
+  "utf8",
+);
+function database() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(schema);
+  const prepare = (sql, args = []) => ({
+    sql,
+    args,
+    bind(...values) {
+      return prepare(sql, values);
+    },
+    async first() {
+      return db.prepare(sql).get(...args) || null;
+    },
+    async all() {
+      return { results: db.prepare(sql).all(...args) };
+    },
+    async run() {
+      const result = db.prepare(sql).run(...args);
+      return { meta: { changes: Number(result.changes) }, results: [] };
+    },
+  });
+  return {
+    prepare,
+    async batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const result = statements.map((item) => {
+          const statement = db.prepare(item.sql);
+          if (statement.columns().length)
+            return { results: statement.all(...item.args) };
+          const result = statement.run(...item.args);
+          return { results: [], meta: { changes: Number(result.changes) } };
+        });
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+function bucket() {
+  const files = new Map();
+  return {
+    files,
+    async put(key, bytes, options) {
+      files.set(key, {
+        bytes: bytes.slice(),
+        httpEtag: '"test-etag"',
+        size: bytes.length,
+        httpMetadata: options.httpMetadata,
+      });
+    },
+    async head(key) {
+      return files.get(key) || null;
+    },
+    async get(key, options = {}) {
+      const file = files.get(key);
+      if (!file) return null;
+      const range = options.range;
+      return {
+        ...file,
+        body: range
+          ? file.bytes.slice(range.offset, range.offset + range.length)
+          : file.bytes,
+      };
+    },
+    async delete(keys) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) files.delete(key);
+    },
+  };
+}
+function fixture() {
+  const DB = database();
+  const MEDIA = bucket();
+  const tasks = [];
+  const env = { DB, MEDIA, ADMIN_TOKEN: "test-admin" };
+  const cookies = new Map();
+  let ip = 0;
+  const client =
+    (id = "one") =>
+    async (path, { method = "GET", body, headers = {} } = {}) => {
+      const requestHeaders = {
+        "CF-Connecting-IP": `127.0.0.${ip}`,
+        "X-SanZhong": "1",
+        Origin: "https://school.test",
+        ...headers,
+      };
+      if (cookies.has(id)) requestHeaders.Cookie = cookies.get(id);
+      if (body && !(body instanceof Uint8Array)) {
+        body = JSON.stringify(body);
+        requestHeaders["Content-Type"] = "application/json";
+      }
+      const response = await worker.fetch(
+        new Request(`https://school.test${path}`, {
+          method,
+          headers: requestHeaders,
+          body,
+        }),
+        env,
+        {
+          waitUntil(task) {
+            tasks.push(task);
+          },
+        },
+      );
+      const cookie = response.headers.get("Set-Cookie");
+      if (cookie) cookies.set(id, cookie.split(";")[0]);
+      return response;
+    };
+  return {
+    DB,
+    MEDIA,
+    env,
+    client,
+    nextIp() {
+      ip++;
+    },
+    async close() {
+      await Promise.all(tasks);
+      DB.close();
+    },
+  };
+}
+const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+const post = (overrides = {}) => ({
+  id: crypto.randomUUID(),
+  nickname: "小林",
+  text: "我们都要好好的",
+  mediaIds: [],
+  ...overrides,
+});
+
+test("shared posts, escaping-safe payloads, idempotent publishing and persistent likes", async () => {
+  const f = fixture();
+  try {
+    const a = f.client("a"),
+      b = f.client("b");
+    const entry = post({ text: '<img src=x onerror="alert(1)">' });
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: entry })).status,
+      201,
+    );
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: entry })).status,
+      200,
+    );
+    const list = await (await b("/api/memories")).json();
+    assert.equal(list.total, 1);
+    assert.equal(list.posts[0].text, entry.text);
+    for (let i = 0; i < 2; i++)
+      assert.equal(
+        (
+          await (
+            await a(`/api/memories/${entry.id}/like`, {
+              method: "PUT",
+              body: { liked: true },
+            })
+          ).json()
+        ).likes,
+        1,
+      );
+    assert.equal(
+      (await (await a("/api/memories")).json()).posts[0].liked,
+      true,
+    );
+    const other = await (await b("/api/memories")).json();
+    assert.equal(other.posts[0].likes, 1);
+    assert.equal(other.posts[0].liked, false);
+    assert.equal(
+      (
+        await (
+          await a(`/api/memories/${entry.id}/like`, {
+            method: "PUT",
+            body: { liked: false },
+          })
+        ).json()
+      ).likes,
+      0,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("uploads belong to the uploader, only published media is public, byte ranges work", async () => {
+  const f = fixture();
+  try {
+    const a = f.client("a"),
+      b = f.client("b");
+    const upload = await a("/api/uploads?name=test.png", {
+      method: "POST",
+      headers: { "Content-Type": "image/png" },
+      body: png,
+    });
+    assert.equal(upload.status, 201);
+    const media = await upload.json();
+    assert.equal((await b(`/media/${media.id}`)).status, 404);
+    assert.equal(
+      (
+        await b("/api/memories", {
+          method: "POST",
+          body: post({ mediaIds: [media.id] }),
+        })
+      ).status,
+      400,
+    );
+    const entry = post({ text: "", mediaIds: [media.id] });
+    assert.equal(
+      (await a("/api/memories", { method: "POST", body: entry })).status,
+      201,
+    );
+    assert.equal(
+      (
+        await a("/api/memories", {
+          method: "POST",
+          body: post({ mediaIds: [media.id] }),
+        })
+      ).status,
+      400,
+    );
+    const file = await b(`/media/${media.id}`);
+    assert.equal(file.headers.get("Content-Type"), "image/png");
+    assert.deepEqual(new Uint8Array(await file.arrayBuffer()), png);
+    const range = await b(`/media/${media.id}`, {
+      headers: { Range: "bytes=2-5" },
+    });
+    assert.equal(range.status, 206);
+    assert.equal(range.headers.get("Content-Range"), `bytes 2-5/${png.length}`);
+    assert.deepEqual(
+      new Uint8Array(await range.arrayBuffer()),
+      png.slice(2, 6),
+    );
+    const suffix = await b(`/media/${media.id}`, {
+      headers: { Range: "bytes=-3" },
+    });
+    assert.deepEqual(new Uint8Array(await suffix.arrayBuffer()), png.slice(-3));
+    assert.equal(
+      (await b(`/media/${media.id}`, { headers: { Range: "bytes=999-1000" } }))
+        .status,
+      416,
+    );
+    assert.equal(
+      (await b(`/media/${media.id}`, { headers: { Range: "bytes=-0" } }))
+        .status,
+      416,
+    );
+    assert.equal(
+      (
+        await b(`/media/${media.id}`, {
+          headers: { "If-None-Match": '"test-etag"' },
+        })
+      ).status,
+      304,
+    );
+    const head = await b(`/media/${media.id}`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+    assert.equal(
+      (await (await b("/api/memories?type=image")).json()).posts.length,
+      1,
+    );
+    assert.equal(
+      (await (await b("/api/memories?type=text")).json()).posts.length,
+      0,
+    );
+    assert.equal(
+      (
+        await b(`/api/admin/memories/${entry.id}`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer bad" },
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await b(`/api/admin/memories/${entry.id}`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer test-admin" },
+        })
+      ).status,
+      200,
+    );
+    assert.equal((await b(`/media/${media.id}`)).status, 404);
+    assert.equal(f.MEDIA.files.size, 0);
+  } finally {
+    await f.close();
+  }
+});
+
+test("server validates origin, empty posts, nickname, attachment bytes and upload size", async () => {
+  const f = fixture();
+  try {
+    const a = f.client();
+    assert.equal(
+      (
+        await a("/api/memories", {
+          method: "POST",
+          headers: { Origin: "https://elsewhere.test" },
+          body: post(),
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await a("/api/memories", {
+          method: "POST",
+          headers: { "X-SanZhong": "" },
+          body: post(),
+        })
+      ).status,
+      403,
+    );
+    for (const entry of [
+      post({ nickname: "  " }),
+      post({ nickname: "x".repeat(21) }),
+      post({ text: "" }),
+      post({ text: "x".repeat(2001) }),
+      post({ mediaIds: Array(10).fill(crypto.randomUUID()) }),
+    ])
+      assert.equal(
+        (await a("/api/memories", { method: "POST", body: entry })).status,
+        400,
+      );
+    assert.equal(
+      (
+        await a("/api/uploads", {
+          method: "POST",
+          headers: { "Content-Type": "image/svg+xml" },
+          body: png,
+        })
+      ).status,
+      415,
+    );
+    assert.equal(
+      (
+        await a("/api/uploads", {
+          method: "POST",
+          headers: { "Content-Type": "image/png" },
+          body: new Uint8Array([1, 2, 3]),
+        })
+      ).status,
+      415,
+    );
+    assert.equal(
+      (
+        await a("/api/uploads", {
+          method: "POST",
+          headers: {
+            "Content-Type": "image/png",
+            "Content-Length": String(MAX_FILE_SIZE + 1),
+          },
+          body: png,
+        })
+      ).status,
+      413,
+    );
+    const invalid = await a("/api/memories?sort=bad");
+    assert.equal(invalid.status, 400);
+    assert.equal((await a("/api/memories?cursor=invalid")).status, 400);
+    assert.equal(
+      (await a(`/api/memories?cursor=${encodeURIComponent(btoa("null"))}`))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await a("/api/memories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: new TextEncoder().encode("null"),
+        })
+      ).status,
+      400,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("pagination remains complete when timestamps tie and applies filters on the server", async () => {
+  const f = fixture();
+  try {
+    const a = f.client();
+    const ids = [];
+    for (let i = 0; i < PAGE_SIZE + 3; i++) {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      await f.DB.prepare(
+        "INSERT INTO memories(id,owner_id,nickname,text,color,created_at) VALUES(?,?,?,?,?,?)",
+      )
+        .bind(id, "test", "同学", `第${i}条`, "green", 1000)
+        .run();
+    }
+    const first = await (await a("/api/memories")).json();
+    assert.equal(first.posts.length, PAGE_SIZE);
+    assert.equal(first.total, PAGE_SIZE + 3);
+    assert.ok(first.nextCursor);
+    const second = await (
+      await a(`/api/memories?cursor=${encodeURIComponent(first.nextCursor)}`)
+    ).json();
+    assert.equal(second.posts.length, 3);
+    assert.equal(second.nextCursor, null);
+    assert.equal(
+      new Set([...first.posts, ...second.posts].map((item) => item.id)).size,
+      ids.length,
+    );
+    assert.equal(
+      (
+        await a(
+          `/api/memories?sort=oldest&cursor=${encodeURIComponent(first.nextCursor)}`,
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (await (await a("/api/memories?type=video")).json()).posts.length,
+      0,
+    );
+    const oldest = await (await a("/api/memories?sort=oldest")).json();
+    assert.equal(oldest.posts[0].id, [...ids].sort()[0]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("rate limits are shared across anonymous sessions", async () => {
+  const f = fixture();
+  try {
+    for (let i = 0; i < 120; i++)
+      assert.equal(
+        (
+          await f.client(`user${i}`)("/api/memories", {
+            method: "POST",
+            body: post(),
+          })
+        ).status,
+        201,
+      );
+    assert.equal(
+      (
+        await f.client("new-session")("/api/memories", {
+          method: "POST",
+          body: post(),
+        })
+      ).status,
+      429,
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test("format detection supports mobile filenames and rejects disguised markup", () => {
+  assert.equal(mediaType({ name: "手机.MOV", type: "" }), "video/quicktime");
+  assert.equal(mediaType({ name: "x.svg", type: "image/svg+xml" }), null);
+  assert.equal(
+    matchesSignature(new TextEncoder().encode("<svg>"), "image/png"),
+    false,
+  );
+});

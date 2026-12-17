@@ -111,7 +111,7 @@ npm run build
 
 启动本地后端后可运行 `npm run test:e2e`，使用两个独立 Chrome 浏览器上下文验证图文、视频、昵称、共享点赞、失败保留内容和手机布局。**会在目标环境创建测试投稿，只对本地环境运行**。Windows 默认使用系统 Chrome；其他系统运行 `npx playwright install chromium`，或通过 `CHROME_PATH` 指定浏览器路径。
 
-GitHub Actions 在推送时自动执行格式检查、后端测试与构建。
+仓库提供 [GitHub Actions 检查模板](docs/github-actions-ci.yml)。当前推送凭据不包含 workflow 权限，因此未直接启用；需要时将该文件复制到 `.github/workflows/ci.yml` 并使用有 workflow 权限的凭据推送，即可自动执行格式检查、后端测试与构建。Cloudflare Pages 构建不依赖此模板。
 
 ## 运维说明
 

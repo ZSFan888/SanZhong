@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f7f8f2" />
+    <meta
+      name="description"
+      content="有些故事，换个地方继续。把照片、片段和没来得及说的话，留在我们的纪念册里。"
+    />
+    <title>那年 · 我们 — 把回忆留在这里</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <section
+        class="memory-section page-width"
+        id="memories"
+        aria-labelledby="wall-title"
+      >
+        <div class="wall-heading">
+          <div>
+            <h1 id="wall-title">
+              把我们，留在这里<span class="small-dot">。</span>
+            </h1>
+          </div>
+          <button
+            class="button button-primary desktop-publish"
+            data-open-composer
+          >
+            <span data-icon="plus"></span> 发布回忆
+          </button>
+        </div>
+        <div class="wall-toolbar">
+          <div class="filter-tabs" role="group" aria-label="筛选回忆类型">
+            <button class="filter active" data-filter="all" aria-pressed="true">
+              全部回忆 <span id="memory-count">0</span>
+            </button>
+            <button class="filter" data-filter="image" aria-pressed="false">
+              <span data-icon="image"></span> 照片
+            </button>
+            <button class="filter" data-filter="video" aria-pressed="false">
+              <span data-icon="video"></span> 视频
+            </button>
+            <button class="filter" data-filter="text" aria-pressed="false">
+              <span data-icon="text"></span> 文字
+            </button>
+          </div>
+          <label class="sort-control"
+            ><span data-icon="arrow-down-wide-narrow"></span
+            ><select id="sort-order" aria-label="回忆排序">
+              <option value="newest">最新留下</option>
+              <option value="oldest">最早留下</option>
+              <option value="liked">最多喜欢</option></select
+            ><span data-icon="chevron-down"></span
+          ></label>
+        </div>
+        <div class="feed-error" id="feed-error" role="alert" hidden>
+          <p id="feed-error-text"></p>
+          <button id="retry-load" class="button button-primary">
+            重新加载
+          </button>
+        </div>
+        <div class="memory-grid" id="memory-grid" aria-live="polite"></div>
+        <button id="load-more" class="button load-more" hidden>
+          再翻一页回忆
+        </button>
+        <div class="wall-end">
+          <span></span>
+          <p>故事还在继续，下一页等你来写 <span>♡</span></p>
+          <span></span>
+        </div>
+      </section>
+
+      <section class="closing-note page-width">
+        <span class="closing-flower" aria-hidden="true">✳</span>
+        <p>我们各自向前，也永远是<span>我们</span>。</p>
+        <small>愿下一次见面，我们都成为了更好的自己。</small>
+      </section>
+    </main>
+    <footer class="site-footer page-width">
+      <a class="footer-brand" href="#">那年 · 我们</a>
+      <p>把青春写成一本，没有最后一页的纪念册。</p>
+      <span>MADE OF OUR MEMORIES <span>♡</span></span>
+    </footer>
+
+    <button
+      class="mobile-publish"
+      data-open-composer
+      aria-label="发布回忆"
+      title="发布回忆"
+    >
+      <span data-icon="plus"></span>
+    </button>
+
+    <dialog
+      class="composer-dialog"
+      id="composer-dialog"
+      aria-labelledby="composer-title"
+    >
+      <form id="memory-form">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">A LITTLE NOTE, A LASTING MEMORY</p>
+            <h2 id="composer-title">留一段，属于你的回忆<span>。</span></h2>
+          </div>
+          <button
+            class="icon-button close-dialog"
+            type="button"
+            aria-label="关闭发布面板"
+            data-icon="x"
+          ></button>
+        </div>
+        <p class="dialog-description">
+          一张照片、一段视频，或是一句想说的话，都很好。
+        </p>
+        <label class="field-label" for="nickname"
+          >怎么称呼你 <span>必填</span></label
+        >
+        <input
+          id="nickname"
+          name="nickname"
+          type="text"
+          placeholder="写下大家熟悉的昵称"
+          maxlength="20"
+          required
+          autocomplete="nickname"
+        />
+        <p class="field-hint">
+          昵称会在这个浏览器记住，下次自动填好，随时可以修改。
+        </p>
+        <div class="field-label text-label">
+          <label for="memory-text">想留下什么？</label
+          ><span id="text-count">0 / 2000</span>
+        </div>
+        <textarea
+          id="memory-text"
+          name="text"
+          placeholder="比如：还记得那天下午，我们……"
+          maxlength="2000"
+          rows="5"
+        ></textarea>
+        <div class="upload-area" id="upload-area">
+          <input
+            id="media-input"
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.mov,.m4v"
+            multiple
+            hidden
+          /><button type="button" class="upload-button" id="choose-files">
+            <span class="upload-icon" data-icon="image-plus"></span
+            ><strong>添加照片或视频</strong
+            ><small>也可以把文件拖到这里 · 最多 9 个，每个不超过 30 MB</small>
+          </button>
+        </div>
+        <div class="attachment-grid" id="attachment-grid"></div>
+        <p
+          id="upload-progress-label"
+          class="upload-progress-label"
+          role="status"
+        ></p>
+        <progress
+          id="upload-progress"
+          max="100"
+          value="0"
+          aria-label="上传进度"
+          hidden
+        ></progress>
+        <p class="form-error" id="form-error" role="alert"></p>
+        <div class="composer-footer">
+          <p><span data-icon="heart"></span> 认真收藏每一个瞬间</p>
+          <button
+            type="submit"
+            class="button button-primary"
+            id="submit-memory"
+          >
+            发布回忆 <span data-icon="arrow-up-right"></span>
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog
+      class="lightbox-dialog"
+      id="lightbox-dialog"
+      aria-label="查看照片和视频"
+    >
+      <button
+        class="lightbox-close icon-button"
+        aria-label="关闭预览"
+        data-icon="x"
+      ></button
+      ><button
+        class="lightbox-prev icon-button"
+        aria-label="上一张"
+        data-icon="chevron-left"
+      ></button>
+      <div id="lightbox-content"></div>
+      <button
+        class="lightbox-next icon-button"
+        aria-label="下一张"
+        data-icon="chevron-right"
+      ></button>
+      <div class="lightbox-caption" id="lightbox-caption"></div>
+    </dialog>
+    <div class="toast" id="toast" role="status">
+      <span data-icon="check"></span><span id="toast-text"></span>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,526 @@
+import { requestJson, uploadFile } from "./api.js";
+import {
+  MAX_FILE_SIZE,
+  MAX_ATTACHMENTS,
+  mediaType,
+  MEDIA_TYPES,
+} from "../shared/limits.js";
+
+const icons = {
+  "book-heart":
+    '<path d="M12 7C8.5 4.5 5 4 2.5 5v15c3-1 6-.5 9.5 2 3.5-2.5 6.5-3 9.5-2V5c-2.5-1-6-.5-9.5 2Z"/><path d="M12 7v15M6 10c-2-2-4 1 0 4 4-3 2-6 0-4Zm10 1h3m-3 4h3"/>',
+  "arrow-up-right": '<path d="M7 17 17 7M7 7h10v10"/>',
+  "arrow-down": '<path d="M12 4v16m-6-6 6 6 6-6"/>',
+  "pen-line":
+    '<path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15l-1 5ZM12 21h9"/>',
+  image:
+    '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  video:
+    '<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 9 5-3v12l-5-3"/>',
+  text: '<path d="M5 5h14M5 10h14M5 15h10M5 20h6"/>',
+  "arrow-down-wide-narrow":
+    '<path d="M4 4v16m-3-3 3 3 3-3M10 5h11M10 10h8M10 15h5M10 20h2"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  "chevron-left": '<path d="m15 6-6 6 6 6"/>',
+  "chevron-right": '<path d="m9 6 6 6-6 6"/>',
+  heart:
+    '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="m6 6 12 12M6 18 18 6"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  play: '<path d="m8 4 13 8-13 8Z"/>',
+  "image-plus":
+    '<path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7M16 5h6M19 2v6"/><circle cx="8" cy="8" r="1.5"/><path d="m21 16-5-5L5 21"/>',
+  sparkles:
+    '<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM20 2v4m-2-2h4"/>',
+  flower:
+    '<path d="M12 8c-7-9-11 1-4 4-9 7 1 11 4 4 7 9 11-1 4-4 9-7-1-11-4-4Z"/><circle cx="12" cy="12" r="2.4"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.01"/>',
+};
+
+const icon = (name) =>
+  `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${icons[name] || icons.heart}</svg>`;
+function hydrateIcons(root = document) {
+  root.querySelectorAll("[data-icon]").forEach((element) => {
+    element.innerHTML = icon(element.dataset.icon);
+    if (element.tagName === "SPAN") element.classList.add("icon-wrap");
+    element.removeAttribute("data-icon");
+  });
+}
+hydrateIcons();
+
+const grid = document.querySelector("#memory-grid");
+const composer = document.querySelector("#composer-dialog");
+const lightbox = document.querySelector("#lightbox-dialog");
+const form = document.querySelector("#memory-form");
+const nicknameInput = document.querySelector("#nickname");
+const textInput = document.querySelector("#memory-text");
+const fileInput = document.querySelector("#media-input");
+const errorMessage = document.querySelector("#form-error");
+const attachmentGrid = document.querySelector("#attachment-grid");
+let posts = [];
+let nextCursor = null;
+let totalCount = 0;
+let loading = false;
+let loadVersion = 0;
+let submitting = false;
+let pendingPostId = null;
+let pendingFingerprint = "";
+const uploadedFiles = new Map();
+let selectedFiles = [];
+let mediaUrls = [];
+let filter = "all";
+let sort = "newest";
+let lightboxItems = [];
+let lightboxIndex = 0;
+let lightboxAuthor = "";
+let toastTimeout;
+function escapeHtml(value) {
+  return String(value).replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        char
+      ],
+  );
+}
+
+function dateLabel(post) {
+  const elapsed = Date.now() - post.createdAt;
+  if (elapsed < 60000) return "刚刚留下";
+  if (elapsed < 3600000) return `${Math.floor(elapsed / 60000)} 分钟前`;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(post.createdAt);
+}
+
+function renderCards() {
+  document.querySelector("#memory-count").textContent = totalCount;
+  if (!posts.length) {
+    grid.innerHTML =
+      '<div class="empty-state"><span class="empty-flower">✳</span><strong>这一页，等你来写</strong><p>留下一张照片、一段视频，或一句想说的话。</p><button class="button button-primary" data-empty-publish>留下第一条回忆</button></div>';
+    return;
+  }
+  grid.innerHTML = posts
+    .map((post, index) => {
+      const first = post.media[0];
+      const liked = post.liked;
+      const name = escapeHtml(post.nickname);
+      const textOnly = !post.media.length;
+      const mediaMarkup = !first
+        ? ""
+        : `<div class="card-media ${post.layout || ""}" role="button" tabindex="0" data-view="${post.id}" aria-label="查看${name}的${first.type === "video" ? "视频" : "照片"}">${first.type === "video" ? `<video src="${escapeHtml(first.url)}#t=0.1" ${first.poster ? `poster="${escapeHtml(first.poster)}"` : ""} preload="metadata" muted playsinline aria-label="${name}分享的视频预览"></video><span class="video-play">${icon("play")}</span><span class="video-length">一段小美好</span>` : `<img src="${escapeHtml(first.url)}" alt="${name}分享的回忆照片" loading="lazy" />`}${post.media.length > 1 ? `<span class="media-count">${icon("image")} ${post.media.length} 个片段</span>` : ""}</div>`;
+      return `<article class="memory-card ${textOnly ? `text-card ${post.note || ""}` : ""}" style="animation-delay:${Math.min(index * 35, 210)}ms">${mediaMarkup}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong><time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time></div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text">${escapeHtml(post.text)}</p>` : ""}<div class="card-footer"><span class="card-tag">${post.media.length ? `${post.media.length} 个回忆片段` : "留在这里的话"}</span><button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button></div></div></article>`;
+    })
+    .join("");
+}
+
+function toast(message) {
+  clearTimeout(toastTimeout);
+  document.querySelector("#toast-text").textContent = message;
+  document.querySelector("#toast").classList.add("show");
+  toastTimeout = setTimeout(
+    () => document.querySelector("#toast").classList.remove("show"),
+    3600,
+  );
+}
+
+function openComposer() {
+  try {
+    nicknameInput.value = localStorage.getItem("our-year-nickname") || "";
+  } catch {
+    /* A nickname can still be entered manually. */
+  }
+  errorMessage.textContent = "";
+  composer.showModal();
+  document.body.classList.add("dialog-open");
+  requestAnimationFrame(() =>
+    (matchMedia("(max-width: 690px)").matches
+      ? document.querySelector(".close-dialog")
+      : nicknameInput.value
+        ? textInput
+        : nicknameInput
+    ).focus(),
+  );
+}
+document
+  .querySelectorAll("[data-open-composer]")
+  .forEach((button) => button.addEventListener("click", openComposer));
+document.querySelector(".close-dialog").addEventListener("click", () => {
+  if (!submitting) composer.close();
+});
+composer.addEventListener("cancel", (event) => {
+  if (submitting) event.preventDefault();
+});
+window.addEventListener("beforeunload", (event) => {
+  if (submitting) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
+for (const dialog of [composer, lightbox]) {
+  dialog.addEventListener("close", () => {
+    document.body.classList.remove("dialog-open");
+    if (dialog === lightbox)
+      document.querySelector("#lightbox-content").replaceChildren();
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (
+      !submitting &&
+      (dialog === lightbox ||
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom)
+    )
+      dialog.close();
+  });
+}
+
+nicknameInput.addEventListener("input", () => {
+  try {
+    localStorage.setItem("our-year-nickname", nicknameInput.value);
+  } catch {
+    /* The form remains usable if localStorage is unavailable. */
+  }
+});
+textInput.addEventListener(
+  "input",
+  () =>
+    (document.querySelector("#text-count").textContent =
+      `${textInput.value.length} / 2000`),
+);
+document
+  .querySelector("#choose-files")
+  .addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => {
+  addFiles(Array.from(fileInput.files));
+  fileInput.value = "";
+});
+
+function addFiles(files) {
+  if (submitting) return;
+  const messages = [];
+  for (const file of files) {
+    if (!mediaType(file)) {
+      messages.push(
+        "支持 JPG、PNG、GIF、WebP、AVIF 图片和 MP4、WebM、MOV 视频。",
+      );
+      continue;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      messages.push(`「${file.name}」超过 30 MB。`);
+      continue;
+    }
+    if (selectedFiles.length >= MAX_ATTACHMENTS) {
+      messages.push("每条回忆最多添加 9 个文件。");
+      break;
+    }
+    if (!file.size) {
+      messages.push(`「${file.name}」是空文件。`);
+      continue;
+    }
+    selectedFiles.push(file);
+  }
+  errorMessage.textContent = [...new Set(messages)].join(" ");
+  renderAttachments();
+}
+
+function renderAttachments() {
+  mediaUrls.forEach((url) => URL.revokeObjectURL(url));
+  mediaUrls = selectedFiles.map((file) => URL.createObjectURL(file));
+  attachmentGrid.innerHTML = selectedFiles
+    .map(
+      (file, index) =>
+        `<div class="attachment">${MEDIA_TYPES[mediaType(file)] === "image" ? `<img src="${mediaUrls[index]}" alt="${escapeHtml(file.name)}" />` : `<video src="${mediaUrls[index]}#t=0.1" preload="metadata" muted playsinline></video><span>${icon("video")}</span>`}<button type="button" data-remove="${index}" aria-label="移除${escapeHtml(file.name)}">${icon("x")}</button></div>`,
+    )
+    .join("");
+}
+attachmentGrid.addEventListener("click", (event) => {
+  const remove = event.target.closest("[data-remove]");
+  if (!remove) return;
+  if (submitting) return;
+  uploadedFiles.delete(selectedFiles[Number(remove.dataset.remove)]);
+  selectedFiles.splice(Number(remove.dataset.remove), 1);
+  renderAttachments();
+});
+
+const uploadArea = document.querySelector("#upload-area");
+for (const eventName of ["dragenter", "dragover"])
+  uploadArea.addEventListener(eventName, (event) => {
+    event.preventDefault();
+    uploadArea.classList.add("dragging");
+  });
+uploadArea.addEventListener("dragleave", (event) => {
+  if (!uploadArea.contains(event.relatedTarget))
+    uploadArea.classList.remove("dragging");
+});
+uploadArea.addEventListener("drop", (event) => {
+  event.preventDefault();
+  uploadArea.classList.remove("dragging");
+  addFiles(Array.from(event.dataTransfer.files));
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (submitting) return;
+  const nickname = nicknameInput.value.trim();
+  const text = textInput.value.trim();
+  if (!nickname) {
+    errorMessage.textContent = "先写下你的昵称，让大家知道这是谁的回忆。";
+    nicknameInput.focus();
+    return;
+  }
+  if (!text && !selectedFiles.length) {
+    errorMessage.textContent = "写一句话，或添加一张照片、一段视频吧。";
+    textInput.focus();
+    return;
+  }
+  const fingerprint = JSON.stringify([
+    nickname,
+    text,
+    selectedFiles.map((file) => [file.name, file.size, file.lastModified]),
+  ]);
+  if (fingerprint !== pendingFingerprint) {
+    pendingPostId = crypto.randomUUID();
+    pendingFingerprint = fingerprint;
+  }
+  submitting = true;
+  const controls = [...form.querySelectorAll("input,textarea,button")];
+  controls.forEach((control) => (control.disabled = true));
+  const submit = document.querySelector("#submit-memory");
+  const progress = document.querySelector("#upload-progress");
+  const progressLabel = document.querySelector("#upload-progress-label");
+  progress.hidden = false;
+  errorMessage.textContent = "";
+  let completed = 0;
+  const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  try {
+    const mediaIds = [];
+    for (const [index, file] of selectedFiles.entries()) {
+      submit.textContent = "正在上传…";
+      progressLabel.textContent = `正在上传第 ${index + 1} / ${selectedFiles.length} 个附件`;
+      let uploaded = uploadedFiles.get(file);
+      if (!uploaded) {
+        uploaded = await uploadFile(file, mediaType(file), (fraction) => {
+          progress.value = Math.round(
+            ((completed + file.size * fraction) / totalBytes) * 100,
+          );
+        });
+        uploadedFiles.set(file, uploaded);
+      }
+      completed += file.size;
+      progress.value = totalBytes
+        ? Math.round((completed / totalBytes) * 100)
+        : 100;
+      mediaIds.push(uploaded.id);
+    }
+    submit.textContent = "正在发布…";
+    progressLabel.textContent = "正在保存这段回忆…";
+    await requestJson("/api/memories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: pendingPostId, nickname, text, mediaIds }),
+    });
+    try {
+      localStorage.setItem("our-year-nickname", nickname);
+    } catch {}
+    textInput.value = "";
+    document.querySelector("#text-count").textContent = "0 / 2000";
+    selectedFiles = [];
+    uploadedFiles.clear();
+    pendingPostId = null;
+    pendingFingerprint = "";
+    renderAttachments();
+    filter = "all";
+    sort = "newest";
+    document.querySelector("#sort-order").value = sort;
+    updateFilterButtons();
+    submitting = false;
+    composer.close();
+    document.querySelector("#memories").scrollIntoView({ behavior: "smooth" });
+    toast("回忆已发布，大家都能看到了。");
+    await loadPosts();
+  } catch (error) {
+    errorMessage.textContent = error.message;
+  } finally {
+    submitting = false;
+    controls.forEach((control) => (control.disabled = false));
+    progress.hidden = true;
+    progress.value = 0;
+    progressLabel.textContent = "";
+    submit.innerHTML = `发布回忆 ${icon("arrow-up-right")}`;
+  }
+});
+
+function updateFilterButtons() {
+  document.querySelectorAll("[data-filter]").forEach((button) => {
+    const active = button.dataset.filter === filter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+function setFilter(value) {
+  filter = value;
+  updateFilterButtons();
+  loadPosts();
+}
+document
+  .querySelectorAll("[data-filter]")
+  .forEach((button) =>
+    button.addEventListener("click", () => setFilter(button.dataset.filter)),
+  );
+document.querySelector("#sort-order").addEventListener("change", (event) => {
+  sort = event.target.value;
+  loadPosts();
+});
+document
+  .querySelector("#load-more")
+  .addEventListener("click", () => loadPosts(true));
+document
+  .querySelector("#retry-load")
+  .addEventListener("click", () => loadPosts());
+async function loadPosts(append = false) {
+  if (append && (loading || !nextCursor)) return;
+  const version = ++loadVersion;
+  loading = true;
+  grid.setAttribute("aria-busy", "true");
+  const more = document.querySelector("#load-more");
+  more.disabled = true;
+  document.querySelector("#feed-error").hidden = true;
+  if (!append) {
+    posts = [];
+    grid.innerHTML = '<p class="empty-state">正在翻开我们的回忆…</p>';
+  }
+  try {
+    const params = new URLSearchParams({ type: filter, sort });
+    if (append) params.set("cursor", nextCursor);
+    const result = await requestJson("/api/memories?" + params);
+    if (version !== loadVersion) return;
+    const known = new Set(posts.map((post) => post.id));
+    posts = append
+      ? [...posts, ...result.posts.filter((post) => !known.has(post.id))]
+      : result.posts;
+    nextCursor = result.nextCursor;
+    totalCount = result.total;
+    renderCards();
+    more.hidden = !nextCursor;
+  } catch (error) {
+    if (version !== loadVersion) return;
+    document.querySelector("#feed-error-text").textContent = error.message;
+    document.querySelector("#feed-error").hidden = false;
+    if (!append) grid.innerHTML = "";
+  } finally {
+    if (version === loadVersion) {
+      loading = false;
+      grid.setAttribute("aria-busy", "false");
+      more.disabled = false;
+    }
+  }
+}
+
+grid.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-empty-publish]")) {
+    openComposer();
+    return;
+  }
+  const likeButton = event.target.closest("[data-like]");
+  if (likeButton) {
+    const post = posts.find((item) => item.id === likeButton.dataset.like);
+    if (!post) return;
+    likeButton.disabled = true;
+    try {
+      const result = await requestJson("/api/memories/" + post.id + "/like", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liked: !post.liked }),
+      });
+      post.liked = result.liked;
+      post.likes = result.likes;
+      likeButton.classList.toggle("liked", post.liked);
+      likeButton.setAttribute("aria-pressed", String(post.liked));
+      likeButton.querySelector("span").textContent = post.likes;
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      likeButton.disabled = false;
+    }
+    return;
+  }
+  const media = event.target.closest("[data-view]");
+  if (media) openLightbox(media.dataset.view);
+});
+grid.addEventListener("keydown", (event) => {
+  if (
+    (event.key === "Enter" || event.key === " ") &&
+    event.target.matches("[data-view]")
+  ) {
+    event.preventDefault();
+    openLightbox(event.target.dataset.view);
+  }
+});
+
+function openLightbox(id) {
+  const post = posts.find((item) => item.id === id);
+  if (!post) return;
+  lightboxItems = post.media;
+  lightboxAuthor = post.nickname;
+  lightboxIndex = 0;
+  renderLightbox();
+  lightbox.showModal();
+  document.body.classList.add("dialog-open");
+}
+function renderLightbox() {
+  const media = lightboxItems[lightboxIndex];
+  const element = document.createElement(
+    media.type === "image" ? "img" : "video",
+  );
+  element.src = media.url;
+  if (media.type === "video") {
+    element.controls = true;
+    element.playsInline = true;
+    element.autoplay = true;
+  } else element.alt = `${lightboxAuthor}分享的第 ${lightboxIndex + 1} 张照片`;
+  element.addEventListener("click", (event) => event.stopPropagation());
+  document.querySelector("#lightbox-content").replaceChildren(element);
+  document.querySelector("#lightbox-caption").innerHTML =
+    `${escapeHtml(lightboxAuthor)}的回忆<span>${lightboxIndex + 1} / ${lightboxItems.length}</span>`;
+  document
+    .querySelector(".lightbox-prev")
+    .classList.toggle("hidden", lightboxItems.length < 2);
+  document
+    .querySelector(".lightbox-next")
+    .classList.toggle("hidden", lightboxItems.length < 2);
+}
+function moveLightbox(direction) {
+  lightboxIndex =
+    (lightboxIndex + direction + lightboxItems.length) % lightboxItems.length;
+  renderLightbox();
+}
+document
+  .querySelector(".lightbox-close")
+  .addEventListener("click", () => lightbox.close());
+document.querySelector(".lightbox-prev").addEventListener("click", (event) => {
+  event.stopPropagation();
+  moveLightbox(-1);
+});
+document.querySelector(".lightbox-next").addEventListener("click", (event) => {
+  event.stopPropagation();
+  moveLightbox(1);
+});
+lightbox.addEventListener("keydown", (event) => {
+  if (event.key === "ArrowLeft") moveLightbox(-1);
+  if (event.key === "ArrowRight") moveLightbox(1);
+});
+
+await loadPosts();
+
+window.addEventListener("pagehide", (event) => {
+  if (!event.persisted) mediaUrls.forEach((url) => URL.revokeObjectURL(url));
+});
