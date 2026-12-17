@@ -127,12 +127,15 @@ function renderCards() {
       const liked = post.liked;
       const name = escapeHtml(post.nickname);
       const textOnly = !post.media.length;
-      const mediaMarkup = post.media
+      const mediaItems = post.media
         .map(
           (item, mediaIndex) =>
             `<div class="card-media is-loading" role="button" tabindex="0" data-view="${post.id}" data-media-index="${mediaIndex}" aria-label="查看${name}的第 ${mediaIndex + 1} 个片段"><span class="media-loader spinner" aria-hidden="true"></span>${item.type === "video" ? `<video src="${escapeHtml(item.url)}#t=0.1" preload="metadata" muted playsinline aria-label="${name}的视频"></video><span class="video-play">${icon("play")}</span><span class="media-kind">${icon("video")} 视频</span>` : `<img src="${escapeHtml(item.url)}" alt="${name}分享的第 ${mediaIndex + 1} 张照片" loading="lazy" />`}</div>`,
         )
         .join("");
+      const mediaMarkup = post.media.length
+        ? `<div class="media-gallery ${post.media.length === 1 ? "gallery-single" : "gallery-grid"}" data-count="${post.media.length}" style="--gallery-columns:${post.media.length === 2 || post.media.length === 4 ? 2 : 3}">${mediaItems}</div>`
+        : "";
       return `<article class="memory-card ${textOnly ? "text-card" : ""}" style="animation-delay:${Math.min(index * 45, 270)}ms">${mediaMarkup}<div class="card-body"><div class="card-author"><span class="avatar avatar-${post.color || "green"}">${escapeHtml(Array.from(post.nickname)[0])}</span><div class="author-copy"><strong>${name}</strong>${siteConfig.showDates ? `<time datetime="${new Date(post.createdAt).toISOString()}">${dateLabel(post)}</time>` : ""}</div></div>${textOnly ? '<span class="quote-mark" aria-hidden="true">“</span>' : ""}${post.text ? `<p class="card-text">${escapeHtml(post.text)}</p>` : ""}<div class="card-footer"><span class="card-tag">${post.media.length ? `${post.media.length} 个回忆片段` : "留在这里的话"}</span>${siteConfig.showLikes ? `<button class="like-button ${liked ? "liked" : ""}" data-like="${post.id}" aria-label="喜欢${name}的回忆" aria-pressed="${liked}">${icon("heart")}<span>${post.likes}</span></button>` : ""}</div></div></article>`;
     })
     .join("");
@@ -511,7 +514,7 @@ function openLightbox(id, mediaIndex = 0) {
   lightbox.showModal();
   document.body.classList.add("dialog-open");
 }
-function renderLightbox() {
+function renderLightbox(direction = 0) {
   const media = lightboxItems[lightboxIndex];
   const element = document.createElement(
     media.type === "image" ? "img" : "video",
@@ -522,8 +525,16 @@ function renderLightbox() {
     element.playsInline = true;
     element.autoplay = true;
   } else element.alt = `${lightboxAuthor}分享的第 ${lightboxIndex + 1} 张照片`;
+  element.draggable = false;
   element.addEventListener("click", (event) => event.stopPropagation());
-  document.querySelector("#lightbox-content").replaceChildren(element);
+  const content = document.querySelector("#lightbox-content");
+  content.replaceChildren(element);
+  content.style.removeProperty("transform");
+  content.classList.remove("is-dragging", "slide-next", "slide-prev");
+  if (direction) {
+    void content.offsetWidth;
+    content.classList.add(direction > 0 ? "slide-next" : "slide-prev");
+  }
   document.querySelector("#lightbox-caption").innerHTML =
     `${escapeHtml(lightboxAuthor)}的回忆<span>${lightboxIndex + 1} / ${lightboxItems.length}</span>`;
   document
@@ -534,9 +545,10 @@ function renderLightbox() {
     .classList.toggle("hidden", lightboxItems.length < 2);
 }
 function moveLightbox(direction) {
+  if (!lightbox.open || lightboxItems.length < 2) return;
   lightboxIndex =
     (lightboxIndex + direction + lightboxItems.length) % lightboxItems.length;
-  renderLightbox();
+  renderLightbox(direction);
 }
 document
   .querySelector(".lightbox-close")
@@ -550,9 +562,104 @@ document.querySelector(".lightbox-next").addEventListener("click", (event) => {
   moveLightbox(1);
 });
 lightbox.addEventListener("keydown", (event) => {
-  if (event.key === "ArrowLeft") moveLightbox(-1);
-  if (event.key === "ArrowRight") moveLightbox(1);
+  if (event.key === "ArrowLeft") {
+    event.preventDefault();
+    moveLightbox(-1);
+  }
+  if (event.key === "ArrowRight") {
+    event.preventDefault();
+    moveLightbox(1);
+  }
 });
+
+const viewerContent = document.querySelector("#lightbox-content");
+let swipe = null,
+  suppressViewerClickUntil = 0;
+function resetSwipe() {
+  if (swipe && lightbox.hasPointerCapture(swipe.id))
+    lightbox.releasePointerCapture(swipe.id);
+  swipe = null;
+  viewerContent.classList.remove("is-dragging");
+  viewerContent.style.removeProperty("transform");
+}
+lightbox.addEventListener("pointerdown", (event) => {
+  if (!event.isPrimary) {
+    resetSwipe();
+    return;
+  }
+  if (
+    lightboxItems.length < 2 ||
+    event.button !== 0 ||
+    event.target.closest("button, .lightbox-caption")
+  )
+    return;
+  // Preserve the native video's seek bar, volume and full-screen controls.
+  if (
+    event.target.tagName === "VIDEO" &&
+    event.clientY > event.target.getBoundingClientRect().bottom - 65
+  )
+    return;
+  swipe = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    dx: 0,
+    started: performance.now(),
+    dragging: false,
+  };
+});
+lightbox.addEventListener("pointermove", (event) => {
+  if (!swipe || event.pointerId !== swipe.id) return;
+  const dx = event.clientX - swipe.x,
+    dy = event.clientY - swipe.y;
+  if (!swipe.dragging && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+    resetSwipe();
+    return;
+  }
+  if (
+    !swipe.dragging &&
+    Math.abs(dx) > 8 &&
+    Math.abs(dx) > Math.abs(dy) * 1.2
+  ) {
+    swipe.dragging = true;
+    lightbox.setPointerCapture(event.pointerId);
+    viewerContent.classList.remove("slide-next", "slide-prev");
+    viewerContent.classList.add("is-dragging");
+  }
+  swipe.dx = dx;
+  if (swipe.dragging) {
+    event.preventDefault();
+    viewerContent.style.transform = `translateX(${Math.max(-160, Math.min(160, dx * 0.55))}px)`;
+  }
+});
+lightbox.addEventListener("pointerup", (event) => {
+  if (!swipe || event.pointerId !== swipe.id) return;
+  const { dx, started, dragging } = swipe;
+  resetSwipe();
+  if (!dragging) return;
+  suppressViewerClickUntil = performance.now() + 400;
+  const threshold = Math.min(70, Math.max(35, innerWidth * 0.12));
+  if (
+    Math.abs(dx) >= threshold ||
+    (Math.abs(dx) >= 22 && performance.now() - started < 250)
+  )
+    moveLightbox(dx < 0 ? 1 : -1);
+});
+lightbox.addEventListener("pointercancel", resetSwipe);
+lightbox.addEventListener("close", resetSwipe);
+lightbox.addEventListener(
+  "click",
+  (event) => {
+    if (
+      performance.now() < suppressViewerClickUntil &&
+      !event.target.closest("button")
+    ) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },
+  true,
+);
 
 try {
   const config = await requestJson("/api/config");

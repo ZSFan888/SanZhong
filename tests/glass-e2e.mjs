@@ -165,7 +165,8 @@ try {
           return (
             image.naturalWidth > 0 &&
             style.objectFit === "contain" &&
-            Math.abs(ratio - image.naturalWidth / image.naturalHeight) < 0.01
+            (image.closest(".gallery-grid") ||
+              Math.abs(ratio - image.naturalWidth / image.naturalHeight) < 0.01)
           );
         }),
       ),

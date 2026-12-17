@@ -329,6 +329,52 @@ h2 {
   border-radius: 16px;
   transition: opacity 0.4s;
 }
+.media-gallery {
+  margin-bottom: 8px;
+}
+.media-gallery .card-media {
+  margin-bottom: 0;
+}
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--gallery-columns), minmax(0, 1fr));
+  gap: 5px;
+}
+.gallery-grid .card-media,
+.gallery-grid .card-media.is-loading,
+.gallery-grid .card-media.media-error {
+  aspect-ratio: 1;
+  min-height: 0;
+  border-radius: 8px;
+}
+.gallery-grid .card-media img,
+.gallery-grid .card-media video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+.gallery-grid .video-play {
+  width: 28px;
+  height: 28px;
+}
+.gallery-grid .video-play svg {
+  width: 13px;
+  height: 13px;
+}
+.gallery-grid .media-kind {
+  left: 4px;
+  bottom: 4px;
+  font-size: 0;
+  padding: 3px;
+  gap: 0;
+}
+.gallery-grid .media-error:after {
+  content: "重试";
+  font-size: 10px;
+}
 .card-media.is-loading {
   min-height: 155px;
   background: linear-gradient(
@@ -959,6 +1005,7 @@ body.dialog-open {
   max-height: 100dvh;
   overflow: hidden;
   background: transparent;
+  touch-action: pan-y;
 }
 .lightbox-dialog[open] {
   display: flex;
@@ -970,12 +1017,47 @@ body.dialog-open {
   backdrop-filter: blur(22px);
 }
 #lightbox-content {
+  width: calc(100vw - 140px);
   max-width: calc(100vw - 140px);
   height: calc(100dvh - 150px);
   display: flex;
   align-items: center;
   justify-content: center;
   animation: dialog-in 0.25s ease;
+  transition: transform 0.2s ease;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#lightbox-content.is-dragging {
+  animation: none;
+  transition: none;
+}
+#lightbox-content.slide-next {
+  animation: viewer-next 0.24s ease both;
+}
+#lightbox-content.slide-prev {
+  animation: viewer-prev 0.24s ease both;
+}
+@keyframes viewer-next {
+  from {
+    opacity: 0.35;
+    transform: translateX(45px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes viewer-prev {
+  from {
+    opacity: 0.35;
+    transform: translateX(-45px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 #lightbox-content img,
 #lightbox-content video {
@@ -1327,6 +1409,7 @@ body.dialog-open {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   #lightbox-content {
+    width: calc(100vw - 20px);
     max-width: calc(100vw - 20px);
     height: calc(100dvh - 180px);
   }
