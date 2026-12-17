@@ -52,6 +52,11 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: 25px;
 }
+html,
+body,
+dialog {
+  touch-action: pan-x pan-y;
+}
 body {
   margin: 0;
   min-height: 100dvh;
@@ -1196,6 +1201,10 @@ body.dialog-open {
   }
   .composer-dialog form {
     padding: 24px 21px;
+  }
+  .composer-dialog input[type="text"],
+  .composer-dialog textarea {
+    font-size: 16px;
   }
   .dialog-heading {
     margin-bottom: 24px;

@@ -379,3 +379,10 @@ small {
     font-size: 11px;
   }
 }
+@media (max-width: 690px) {
+  .admin-shell input,
+  .admin-shell textarea,
+  .admin-shell select {
+    font-size: 16px;
+  }
+}

@@ -1,3 +1,5 @@
+import "./viewport.js";
+
 let toastTimer;
 export function notify(message) {
   let toast = document.querySelector("#toast");
