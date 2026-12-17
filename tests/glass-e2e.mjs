@@ -53,7 +53,7 @@ try {
       showFooter: true,
       animationsEnabled: true,
       publishingEnabled: true,
-      mobileColumns: 1,
+      mobileColumns: 2,
       desktopColumns: 3,
       announcement: "",
       accentTheme: "ocean",

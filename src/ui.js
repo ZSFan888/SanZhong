@@ -44,7 +44,7 @@ export function applyAppearance(config) {
   );
   document.documentElement.style.setProperty(
     "--mobile-columns",
-    config.mobileColumns || 1,
+    config.mobileColumns || 2,
   );
   document.documentElement.dataset.motion =
     config.animationsEnabled === false ? "off" : "on";

@@ -18,7 +18,7 @@
   --line: #ffffffb3;
   --shadow: 0 12px 42px #526c9a0b, inset 0 1px 0 #ffffffd9;
   --desktop-columns: 3;
-  --mobile-columns: 1;
+  --mobile-columns: 2;
 }
 :root[data-theme="lilac"] {
   --accent: #8b68cb;
@@ -474,6 +474,7 @@ h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   min-height: 35px;
   padding-top: 8px;
 }
@@ -490,6 +491,7 @@ h2 {
   color: #9eabc3;
   font-size: 10px;
   transition: color 0.2s;
+  flex-shrink: 0;
 }
 .like-button svg {
   width: 14px;
@@ -1093,40 +1095,41 @@ body.dialog-open {
     column-gap: 14px;
   }
   .memory-card {
-    border-radius: 22px;
+    border-radius: 18px;
     margin-bottom: 19px;
-    padding: 8px;
+    padding: 6px;
   }
   .card-media,
   .card-media img,
   .card-media video {
-    border-radius: 15px;
+    border-radius: 12px;
   }
   .card-body {
-    padding: 15px 13px 8px;
+    padding: 12px 9px 7px;
   }
   .card-text {
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1.9;
   }
   .card-author {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
+    gap: 7px;
   }
   .author-copy strong {
-    font-size: 12px;
+    font-size: 11px;
   }
   .author-copy time {
-    font-size: 9px;
+    font-size: 8px;
   }
   .avatar {
-    width: 31px;
-    height: 31px;
+    width: 26px;
+    height: 26px;
   }
   .text-card .card-body {
-    padding: 18px 16px 9px;
+    padding: 15px 10px 8px;
   }
   .text-card .card-text {
-    font-size: 16px;
+    font-size: 14px;
     line-height: 2;
   }
   .mobile-publish {

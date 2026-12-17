@@ -245,6 +245,17 @@ test("appearance and publishing rules validate, persist, and apply on the server
     assert.equal(shown.accentTheme, "lilac");
     assert.equal(shown.publishingEnabled, false);
     assert.equal(shown.mobileColumns, 2);
+    const oldConfig = JSON.parse(
+      f.sqlite.prepare("SELECT config FROM app_settings").get().config,
+    );
+    delete oldConfig.mobileLayoutVersion;
+    oldConfig.mobileColumns = 1;
+    f.sqlite
+      .prepare("UPDATE app_settings SET config=? WHERE id=1")
+      .run(JSON.stringify(oldConfig));
+    assert.equal((await (await guest("/api/config")).json()).mobileColumns, 2);
+    await a("/api/admin/settings", "PUT", { mobileColumns: 1 });
+    assert.equal((await (await guest("/api/config")).json()).mobileColumns, 1);
     assert.equal(shown.webdavPassword, undefined);
     assert.equal(
       (

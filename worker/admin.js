@@ -23,7 +23,8 @@ export const DEFAULT_CONFIG = {
   glassOpacity: 66,
   glassBlur: 24,
   desktopColumns: 3,
-  mobileColumns: 1,
+  mobileColumns: 2,
+  mobileLayoutVersion: 2,
   animationsEnabled: true,
   showDates: true,
   showLikes: true,
@@ -132,8 +133,16 @@ export async function adminIdentity(request, env) {
 export async function requireAdmin(request, env) {
   assert(await adminIdentity(request, env), 401, "请先登录管理后台。");
 }
+function normalizeConfig(config) {
+  return {
+    ...DEFAULT_CONFIG,
+    ...config,
+    mobileColumns: config.mobileLayoutVersion === 2 ? config.mobileColumns : 2,
+    mobileLayoutVersion: 2,
+  };
+}
 export function runtimeEnv(env, config) {
-  config = { ...DEFAULT_CONFIG, ...config };
+  config = normalizeConfig(config);
   return {
     ...env,
     STORAGE_PROVIDER: config.storageProvider,
@@ -156,7 +165,7 @@ export function legacyConfig(env) {
   };
 }
 export function publicConfig(config) {
-  config = { ...DEFAULT_CONFIG, ...config };
+  config = normalizeConfig(config);
   return {
     siteTitle: config.siteTitle,
     wallTitle: config.wallTitle,
@@ -185,7 +194,7 @@ export function publicConfig(config) {
   };
 }
 function editable(config, env) {
-  config = { ...DEFAULT_CONFIG, ...config };
+  config = normalizeConfig(config);
   const { webdavPassword, ...safe } = config;
   return {
     ...safe,
@@ -199,7 +208,7 @@ function validateConfig(body, previous, env) {
     400,
     "配置格式不正确。",
   );
-  const result = { ...DEFAULT_CONFIG, ...previous };
+  const result = normalizeConfig(previous);
   for (const key of [
     "siteTitle",
     "wallTitle",
