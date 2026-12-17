@@ -1,6 +1,22 @@
 import { requestJson } from "./api.js";
 import { notify, busyButton, applyAppearance } from "./ui.js";
+import { createDialog } from "./dialog.js";
 const $ = (selector) => document.querySelector(selector);
+let deleteTarget = null;
+const deleteWindow = createDialog($("#delete-dialog"));
+$("#cancel-delete").addEventListener("click", () => void deleteWindow.close());
+$("#delete-dialog").addEventListener("close", () => (deleteTarget = null));
+$("#confirm-delete").addEventListener("click", async () => {
+  if (!deleteTarget || deleteWindow.closing) return;
+  const { post, row, remove } = deleteTarget;
+  await deleteWindow.close();
+  action(remove, async () => {
+    await requestJson(`/api/admin/memories/${post.id}`, { method: "DELETE" });
+    row.remove();
+    status("");
+    notify("已删除");
+  });
+});
 const fieldMap = {
   siteTitle: "site-title",
   wallTitle: "wall-title",
@@ -224,15 +240,7 @@ function renderPost(post) {
   remove.className = "delete-post";
   remove.textContent = "删除";
   remove.addEventListener("click", () => {
-    if (confirm("删除这条投稿及附件？"))
-      action(remove, async () => {
-        await requestJson(`/api/admin/memories/${post.id}`, {
-          method: "DELETE",
-        });
-        row.remove();
-        status("");
-        notify("已删除");
-      });
+    if (deleteWindow.open()) deleteTarget = { post, row, remove };
   });
   row.append(content, remove);
   return row;

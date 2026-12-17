@@ -321,6 +321,21 @@
         </section>
       </div>
     </main>
+    <dialog
+      class="confirm-dialog"
+      id="delete-dialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-description"
+    >
+      <h2 id="delete-title">删除投稿</h2>
+      <p id="delete-description">删除这条投稿及附件？</p>
+      <div class="confirm-actions">
+        <button type="button" class="secondary" id="cancel-delete" autofocus>
+          取消
+        </button>
+        <button type="button" class="primary" id="confirm-delete">删除</button>
+      </div>
+    </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/admin.js"></script>
   </body>

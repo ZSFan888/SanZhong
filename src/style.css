@@ -102,6 +102,11 @@ button {
   color: inherit;
   border: 0;
   background: none;
+  transition: scale 0.16s ease;
+}
+button:enabled:active,
+[role="button"]:active {
+  scale: 0.95;
 }
 button:disabled {
   cursor: wait;
@@ -226,6 +231,7 @@ h2 {
   border-radius: 22px;
   font-size: 12px;
   transition:
+    scale 0.16s ease,
     transform 0.24s,
     box-shadow 0.24s,
     background 0.24s;
@@ -317,6 +323,7 @@ h2 {
   margin-bottom: 8px;
   min-height: 0;
   isolation: isolate;
+  transition: scale 0.18s ease;
 }
 .card-media img,
 .card-media video {
@@ -541,7 +548,9 @@ h2 {
   padding: 4px;
   color: #9eabc3;
   font-size: 10px;
-  transition: color 0.2s;
+  transition:
+    color 0.2s,
+    scale 0.16s ease;
   flex-shrink: 0;
 }
 .like-button svg {
@@ -678,7 +687,9 @@ h2 {
   flex-shrink: 0;
   border-radius: 50%;
   color: #8d9bb7;
-  transition: background 0.2s;
+  transition:
+    background 0.2s,
+    scale 0.16s ease;
 }
 .icon-button:hover {
   background: #ffffff80;
@@ -691,6 +702,15 @@ dialog {
 dialog::backdrop {
   background: #61729349;
   backdrop-filter: blur(8px);
+}
+dialog[open]::backdrop {
+  animation: veil-in 0.28s ease both;
+}
+dialog[open].is-closing::backdrop {
+  animation: veil-out 0.2s ease both;
+}
+dialog.is-closing {
+  pointer-events: none;
 }
 body.dialog-open {
   overflow: hidden;
@@ -708,7 +728,10 @@ body.dialog-open {
   overscroll-behavior: contain;
 }
 .composer-dialog[open] {
-  animation: dialog-in 0.3s cubic-bezier(0.2, 0.8, 0.3, 1);
+  animation: dialog-in 0.3s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.composer-dialog[open].is-closing {
+  animation: dialog-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
 }
 .composer-dialog form {
   padding: 28px;
@@ -1011,6 +1034,13 @@ body.dialog-open {
   display: flex;
   align-items: center;
   justify-content: center;
+  animation: veil-in 0.25s ease both;
+}
+.lightbox-dialog[open].is-closing {
+  animation: veil-out 0.2s ease both;
+}
+.lightbox-dialog.is-closing #lightbox-content {
+  animation: viewer-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
 }
 .lightbox-dialog::backdrop {
   background: #1f2e48d9;
@@ -1224,6 +1254,40 @@ body.dialog-open {
     transform: translateY(0) scale(1);
   }
 }
+@keyframes dialog-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+@keyframes viewer-out {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(0.96);
+  }
+}
+@keyframes veil-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes veil-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
 @media (max-width: 1000px) {
   .page-width {
     width: calc(100% - 64px);
@@ -1339,6 +1403,7 @@ body.dialog-open {
       0 5px 24px rgb(var(--accent-rgb) / 0.19),
       inset 0 1px 0 #fff;
     transition:
+      scale 0.16s ease,
       background 0.2s,
       box-shadow 0.2s;
   }
@@ -1481,6 +1546,10 @@ body.dialog-open {
   .button:hover {
     transform: none;
   }
+  button:enabled:active,
+  [role="button"]:active {
+    scale: none;
+  }
 }
 :root[data-motion="off"] {
   scroll-behavior: auto;
@@ -1490,4 +1559,8 @@ body.dialog-open {
 :root[data-motion="off"] *:after {
   animation: none !important;
   transition: none !important;
+}
+:root[data-motion="off"] button:enabled:active,
+:root[data-motion="off"] [role="button"]:active {
+  scale: none;
 }

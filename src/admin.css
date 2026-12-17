@@ -130,6 +130,7 @@ textarea {
   padding: 11px 21px;
   font-size: 11px;
   transition:
+    scale 0.16s ease,
     transform 0.25s,
     box-shadow 0.25s;
 }
@@ -318,6 +319,38 @@ small {
 }
 .toggle-grid input:checked:before {
   transform: translateX(13px);
+}
+.confirm-dialog {
+  width: min(380px, calc(100% - 32px));
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: rgb(248 251 255 / 0.88);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  box-shadow:
+    0 25px 80px #364d7b26,
+    inset 0 1px 0 #fffe;
+}
+.confirm-dialog[open] {
+  animation: dialog-in 0.28s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+.confirm-dialog[open].is-closing {
+  animation: dialog-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+.confirm-dialog h2 {
+  margin-bottom: 14px;
+  font-size: 20px;
+}
+.confirm-dialog p {
+  font-size: 12px;
+  line-height: 1.9;
+  color: #8194b1;
+  margin: 0 0 25px;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 @media (max-width: 600px) {
   .admin-shell {

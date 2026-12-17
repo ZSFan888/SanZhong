@@ -76,8 +76,12 @@ try {
       "后台设置已生效",
     ),
   );
-  page.on("dialog", (dialog) => dialog.accept());
   await page.locator(".delete-post").first().click();
+  await page.locator("#cancel-delete").click();
+  await page.locator("#delete-dialog").waitFor({ state: "hidden" });
+  assert.ok(await page.locator(".post-row").first().isVisible());
+  await page.locator(".delete-post").first().click();
+  await page.locator("#confirm-delete").click();
   await page.waitForFunction(() =>
     document.querySelector("#toast").textContent.includes("已删除"),
   );

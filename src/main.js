@@ -1,5 +1,6 @@
 import { requestJson, uploadFile } from "./api.js";
 import { createUploadProgress } from "./progress.js";
+import { createDialog } from "./dialog.js";
 import { notify as toast, busyButton, applyAppearance } from "./ui.js";
 import {
   MAX_FILE_SIZE,
@@ -69,6 +70,8 @@ let totalCount = 0;
 let loading = false;
 let loadVersion = 0;
 let submitting = false;
+const composerWindow = createDialog(composer, { canClose: () => !submitting });
+const lightboxWindow = createDialog(lightbox, { closeOnSurface: true });
 let pendingPostId = null;
 let pendingFingerprint = "";
 const uploadedFiles = new Map();
@@ -165,6 +168,7 @@ function renderCards() {
 }
 
 function openComposer() {
+  if (composer.open || composerWindow.closing) return;
   if (!siteConfig.publishingEnabled) {
     toast("发布已暂停。");
     return;
@@ -175,25 +179,22 @@ function openComposer() {
     /* A nickname can still be entered manually. */
   }
   errorMessage.textContent = "";
-  composer.showModal();
-  document.body.classList.add("dialog-open");
-  requestAnimationFrame(() =>
+  composerWindow.open();
+  requestAnimationFrame(() => {
+    if (!composer.open || composerWindow.closing) return;
     (matchMedia("(max-width: 690px)").matches
       ? document.querySelector(".close-dialog")
       : nicknameInput.value
         ? textInput
         : nicknameInput
-    ).focus(),
-  );
+    ).focus();
+  });
 }
 document
   .querySelectorAll("[data-open-composer]")
   .forEach((button) => button.addEventListener("click", openComposer));
 document.querySelector(".close-dialog").addEventListener("click", () => {
-  if (!submitting) composer.close();
-});
-composer.addEventListener("cancel", (event) => {
-  if (submitting) event.preventDefault();
+  void composerWindow.close();
 });
 window.addEventListener("beforeunload", (event) => {
   if (submitting) {
@@ -202,26 +203,9 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
-for (const dialog of [composer, lightbox]) {
-  dialog.addEventListener("close", () => {
-    document.body.classList.remove("dialog-open");
-    if (dialog === lightbox)
-      document.querySelector("#lightbox-content").replaceChildren();
-  });
-  dialog.addEventListener("click", (event) => {
-    if (event.target !== dialog) return;
-    const rect = dialog.getBoundingClientRect();
-    if (
-      !submitting &&
-      (dialog === lightbox ||
-        event.clientX < rect.left ||
-        event.clientX > rect.right ||
-        event.clientY < rect.top ||
-        event.clientY > rect.bottom)
-    )
-      dialog.close();
-  });
-}
+lightbox.addEventListener("close", () => {
+  document.querySelector("#lightbox-content").replaceChildren();
+});
 
 nicknameInput.addEventListener("input", () => {
   try {
@@ -308,7 +292,7 @@ uploadArea.addEventListener("drop", (event) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (submitting) return;
+  if (submitting || composerWindow.closing) return;
   const nickname = nicknameInput.value.trim();
   const text = textInput.value.trim();
   if (!nickname) {
@@ -377,7 +361,7 @@ form.addEventListener("submit", async (event) => {
     renderAttachments();
     sort = siteConfig.defaultSort || "newest";
     submitting = false;
-    composer.close();
+    await composerWindow.close();
     document.querySelector("#memories").scrollIntoView({ behavior: "smooth" });
     toast("已发布。");
     await loadPosts();
@@ -505,14 +489,14 @@ grid.addEventListener("keydown", (event) => {
 });
 
 function openLightbox(id, mediaIndex = 0) {
+  if (lightbox.open || lightboxWindow.closing) return;
   const post = posts.find((item) => item.id === id);
   if (!post) return;
   lightboxItems = post.media;
   lightboxAuthor = post.nickname;
   lightboxIndex = mediaIndex;
   renderLightbox();
-  lightbox.showModal();
-  document.body.classList.add("dialog-open");
+  lightboxWindow.open();
 }
 function renderLightbox(direction = 0) {
   const media = lightboxItems[lightboxIndex];
@@ -545,14 +529,15 @@ function renderLightbox(direction = 0) {
     .classList.toggle("hidden", lightboxItems.length < 2);
 }
 function moveLightbox(direction) {
-  if (!lightbox.open || lightboxItems.length < 2) return;
+  if (!lightbox.open || lightboxWindow.closing || lightboxItems.length < 2)
+    return;
   lightboxIndex =
     (lightboxIndex + direction + lightboxItems.length) % lightboxItems.length;
   renderLightbox(direction);
 }
 document
   .querySelector(".lightbox-close")
-  .addEventListener("click", () => lightbox.close());
+  .addEventListener("click", () => void lightboxWindow.close());
 document.querySelector(".lightbox-prev").addEventListener("click", (event) => {
   event.stopPropagation();
   moveLightbox(-1);
@@ -588,6 +573,7 @@ lightbox.addEventListener("pointerdown", (event) => {
     return;
   }
   if (
+    lightboxWindow.closing ||
     lightboxItems.length < 2 ||
     event.button !== 0 ||
     event.target.closest("button, .lightbox-caption")
@@ -647,6 +633,11 @@ lightbox.addEventListener("pointerup", (event) => {
 });
 lightbox.addEventListener("pointercancel", resetSwipe);
 lightbox.addEventListener("close", resetSwipe);
+lightbox.addEventListener("dialog-closing", () => {
+  resetSwipe();
+  viewerContent.classList.remove("slide-next", "slide-prev");
+  viewerContent.querySelectorAll("video").forEach((video) => video.pause());
+});
 lightbox.addEventListener(
   "click",
   (event) => {

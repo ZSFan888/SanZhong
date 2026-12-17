@@ -13,6 +13,7 @@
     "test:admin": "node tests/admin-e2e.mjs",
     "test:glass": "node tests/glass-e2e.mjs",
     "test:gallery": "node tests/gallery-e2e.mjs",
+    "test:dialogs": "node tests/dialog-e2e.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
