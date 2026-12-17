@@ -19,7 +19,7 @@ https://cloud.example.com/remote.php/dav/files/你的用户名/SanZhong/
 
 ## 2. 部署与自动建表
 
-按 [README 网页部署教程](../README.md) 创建 D1 并绑定为 `DB`，连接 GitHub 部署 Pages。默认配置不包含 R2，使用 WebDAV 不需要开通 R2。
+按 [README 网页部署教程](../README.md) 连接 GitHub 部署 Pages，再到 Cloudflare 的 **Settings → Bindings → Add → D1 database**，变量名填 `DB`、下拉选择数据库，保存后重新部署。无需改代码、复制数据库 ID 或编辑配置文件。使用 WebDAV 不需要开通 R2。
 
 首次打开首页会自动建表、添加已有数据库缺少的字段，并进入初始化。无需手动 SQL，也无需在 Cloudflare 添加 `STORAGE_PROVIDER`、`WEBDAV_*` 或管理密钥变量。
 

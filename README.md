@@ -12,7 +12,7 @@
 - 可设置网站名称、首页标题、R2 / WebDAV、WebDAV 地址与凭据、上传大小与数量、各项 IP 频率限制。
 - 支持存储读写测试、投稿及附件删除、管理密码修改和退出登录。
 - 管理密码用 PBKDF2 哈希保存，后台使用 HttpOnly 会话。WebDAV 凭据保存在 D1 配置中，不是浏览器 localStorage；公开接口不返回凭据，后台也不回显已保存的密码，留空可保留。
-- **D1 的 `DB` 资源绑定仍需部署时配置**；如果使用 R2，仍需绑定名 `R2`。这是 Cloudflare 资源授权，网站无法自行创建或绑定。使用 WebDAV 时只需要 `DB`。
+- **在 Cloudflare 网页直接添加 D1 绑定，变量名填 `DB` 即可，无需修改代码或填写 Database ID**；如果使用 R2，也在网页添加变量名为 `R2` 的资源绑定。使用 WebDAV 时只需要 `DB`。
 
 首次部署成功后先自行完成初始化，再分享网址；初始化入口在首次设置管理密码后立即关闭。没有预设管理密码或默认登录账号。请保存管理密码。
 
@@ -23,7 +23,7 @@
 | WebDAV | 选择 WebDAV，填写 HTTPS 目录、用户名、密码 | D1 绑定 `DB`                 |
 | R2     | 选择 R2                                    | D1 绑定 `DB` 与 R2 绑定 `R2` |
 
-默认配置文件只绑定 D1，方便直接使用 WebDAV。[WebDAV 教程](docs/webdav.md) 也已改成后台填写；无需 `STORAGE_PROVIDER`、`WEBDAV_URL`、`WEBDAV_USERNAME`、`WEBDAV_PASSWORD` 或 `ADMIN_TOKEN` 环境变量。
+生产部署完全通过 Cloudflare 网页管理资源绑定，仓库不提供会接管生产绑定的 `wrangler.jsonc`。[WebDAV 教程](docs/webdav.md) 也已改成后台填写；无需 `STORAGE_PROVIDER`、`WEBDAV_URL`、`WEBDAV_USERNAME`、`WEBDAV_PASSWORD` 或 `ADMIN_TOKEN` 环境变量。
 
 ## 功能
 
@@ -43,46 +43,15 @@
 
 ### 1. 创建空白 D1 数据库
 
-Cloudflare → **Storage & databases → D1 SQL database → Create database**，名称建议 `sanzhong-db`。创建后复制概览里的 **Database ID**。保留空库即可，首次访问网站会自动建表。已有站点继续使用原来的数据库，不要重建或清空。
+Cloudflare → **Storage & databases → D1 SQL database → Create database**，名称建议 `sanzhong-db`，也可以使用其他名称。创建后保留空库即可，首次访问网站会自动建表；不需要复制 Database ID。已有站点继续使用原来的数据库，不要重建或清空。
 
-### 2. 在 GitHub 填写一次资源绑定
-
-打开仓库 `main` 分支的 [wrangler.jsonc](wrangler.jsonc)，点铅笔编辑，把全零 `database_id` 改成刚复制的真实 Database ID，`database_name` 与数据库名称一致，`name` 与 Pages 项目名一致，然后提交。
-
-```jsonc
-{
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "sanzhong",
-  "pages_build_output_dir": "./dist",
-  "compatibility_date": "2026-12-17",
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "sanzhong-db",
-      "database_id": "替换成你的真实 Database ID",
-      "migrations_dir": "migrations",
-    },
-  ],
-}
-```
-
-**用 WebDAV 到这里即可，不需要开通 R2**。如果用 R2，在 Cloudflare 创建桶后，在上述配置里增加：
-
-```jsonc
-"r2_buckets": [
-  { "binding": "R2", "bucket_name": "你创建的桶名" }
-]
-```
-
-注意 JSON 字段间的逗号，绑定名必须大写 `DB`、`R2`。R2 可保持私有，无需公开域名、CORS 或 API Key。仓库的 Wrangler 文件管理资源绑定，网页控制台里同名字段可能只读，应在 GitHub 修改配置。
-
-### 3. Pages 连接 GitHub
+### 2. Pages 连接 GitHub 并部署
 
 Cloudflare → **Workers & Pages → Create application → Continue to Pages / 继续使用 Pages → Connect to Git**，授权并选择 `ZSFan888/SanZhong`。私有仓库看不到时，给 Cloudflare GitHub App 添加该仓库访问权限。
 
 | 配置     | 值                                                   |
 | -------- | ---------------------------------------------------- |
-| 项目名   | `sanzhong`，与配置的 `name` 一致                     |
+| 项目名   | `sanzhong`，也可选其他可用名称，无需修改代码         |
 | 生产分支 | `main`                                               |
 | 框架预设 | None                                                 |
 | 根目录   | 留空，仓库根目录                                     |
@@ -90,7 +59,21 @@ Cloudflare → **Workers & Pages → Create application → Continue to Pages / 
 | 输出目录 | `dist`                                               |
 | Node.js  | 仓库 `.node-version` 已指定 22，无需手动添加版本变量 |
 
-点击 **Save and Deploy**。构建会同时生成页面与 `_worker.js` 后端，不要选普通 Worker 或直接上传静态网页。
+点击 **Save and Deploy**。构建会同时生成页面与 `_worker.js` 后端，不要选普通 Worker 或直接上传静态网页。首次部署后若还没绑定 D1，网站会提示“数据库尚未配置”，完成下一步即可。
+
+### 3. 在 Cloudflare 网页直接绑定 D1
+
+1. 打开刚创建的 Pages 项目，进入 **Settings / 设置 → Bindings / 绑定**。
+2. 如有环境选项，选择 **Production / 生产环境**。
+3. 点击 **Add / 添加绑定 → D1 database / D1 数据库**。
+4. **Variable name / 变量名填写 `DB`**，下拉选择第 1 步创建的数据库，保存。
+5. 打开 **Deployments / 部署**，重新部署最新版本，使新绑定生效。绑定属于 D1 数据库类型，不是 Variables and Secrets 中的文本变量。
+
+**到此无需修改任何代码、数据库 ID 或仓库配置。**使用 WebDAV 时不用再添加其他 Cloudflare 变量。
+
+如果用 R2，在 Cloudflare 创建存储桶后，通过同一个 **Bindings → Add → R2 bucket** 页面，变量名填 **`R2`**，下拉选择桶并保存，再重新部署。桶可保持私有，无需公开域名、CORS 或 API Key。
+
+仓库不包含生产 Wrangler 配置文件；本地开发所需的模拟绑定由 `npm run dev:api` 的命令行参数提供，不会接管 Pages 网页中的生产绑定。
 
 ### 4. 首次打开网站完成设置
 
@@ -105,6 +88,7 @@ Cloudflare → **Workers & Pages → Create application → Continue to Pages / 
 ### 5. 后续更新与旧站升级
 
 - 提交到 `main` 后 Pages 自动构建更新，正常更新不会清空数据。
+- 旧版本使用仓库配置管理绑定的项目，先部署本次已移除生产 `wrangler.jsonc` 的版本，再到网页 Bindings 检查并选择原来的 D1 数据库；如使用 R2，也选择原桶。绑定后再部署一次，不需要复制 ID 或编辑文件。
 - 本版会自动添加旧数据库缺少的表和 `media.storage` 字段，不需要再手动运行旧教程的建表 SQL。
 - 旧站首次升级到本版需要设置管理密码。已有 `STORAGE_PROVIDER`、`WEBDAV_*` 环境配置会在初始化时导入 D1；确认后台配置和读写正常后，可删除旧环境变量。
 - **保留已有 R2 绑定及桶名**，否则旧 R2 文件无法读取。每个附件保留自己的存储方式，切换不会自动搬迁文件；更换 WebDAV 地址时也要保留旧文件路径或自行迁移。
@@ -115,8 +99,8 @@ Cloudflare → **Workers & Pages → Create application → Continue to Pages / 
 
 | 现象                       | 处理                                                                                                                                                                                                            |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 提示数据库尚未配置         | 确认 D1 绑定名是 `DB`，Database ID 正确，并已部署该配置                                                                                                                                                         |
-| R2 尚未绑定                | 在 Cloudflare 创建桶，通过配置文件增加 `R2` 绑定；或在网站后台使用 WebDAV                                                                                                                                       |
+| 提示数据库尚未配置         | 在 Pages → Settings → Bindings 添加 D1 数据库，变量名填 `DB`，选择正确数据库后重新部署                                                                                                                          |
+| R2 尚未绑定                | 在 Cloudflare 网页增加 R2 bucket 绑定，变量名填 `R2`；或在网站后台使用 WebDAV                                                                                                                                   |
 | WebDAV 认证或目录错误      | 在网站后台修改地址、账号、密码，点击测试读写；使用最终 HTTPS DAV 目录，基础目录需事先存在                                                                                                                       |
 | 健康接口提示存储配置不完整 | 先完成初始化，再登录后台填写并保存存储配置                                                                                                                                                                      |
 | 忘记管理密码               | 目前没有邮件重置。先备份 D1；在 D1 Console 执行 `DELETE FROM admin_sessions;` 和 `DELETE FROM app_settings WHERE id=1;`，再立即打开网站重新初始化。投稿和附件表不会被删除，但应提前保存并重新填入原 WebDAV 配置 |
@@ -135,7 +119,7 @@ npm run build
 npm run dev:api
 ```
 
-打开 `http://127.0.0.1:8788` 会自动初始化本地 D1，随后设置本地管理密码并在后台配置存储。测试 R2 可用 `npx wrangler pages dev dist --port 8788 --r2 R2` 启动模拟桶，不连接生产 R2。若在后台配置 WebDAV，本地运行也会真实访问所填目录，请使用测试账号和目录。
+`npm run dev:api` 通过命令行参数提供本地 D1 和 R2 模拟桶，不连接生产数据库或 R2，不需要编辑配置。打开 `http://127.0.0.1:8788` 会自动初始化本地 D1，随后设置本地管理密码并在后台配置存储。若在后台配置 WebDAV，本地运行也会真实访问所填目录，请使用测试账号和目录。
 
 另开终端运行 `npm run dev`，访问 `http://127.0.0.1:5173`，可使用 Vite 热更新；`/api` 与 `/media` 自动代理至本地 8788。修改后端后重新执行 `npm run build`。`npm run preview` 只预览静态页面，不启动后端。
 
